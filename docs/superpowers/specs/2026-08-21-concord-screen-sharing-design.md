@@ -8,8 +8,8 @@
 ## Problema
 
 O Discord removeu o compartilhamento de tela do uso do grupo. Falta uma alternativa que rode no
-navegador, entregue 1080p de verdade e deixe escolher entre transmitir a tela inteira ou a janela
-de um app específico.
+navegador, entregue alta resolução de verdade e deixe escolher entre transmitir a tela inteira ou
+a janela de um app específico.
 
 ## Objetivo
 
@@ -20,7 +20,7 @@ senha única, hospedada no Easypanel a partir de um Dockerfile no GitHub.
 
 ### Dentro
 
-- Compartilhamento de tela até 1080p, com escolha de tela inteira ou app específico.
+- Compartilhamento de tela até 1440p (QHD), com escolha de tela inteira ou app específico.
 - Áudio do sistema (som do app/jogo transmitido) junto com o vídeo.
 - Webcam.
 - Salas múltiplas definidas pela URL, efêmeras.
@@ -44,7 +44,7 @@ Sala de 2 a 5 pessoas, qualquer uma pode transmitir a qualquer momento. Cada par
 abre uma conexão WebRTC direta. **Nenhum byte de mídia passa pelo servidor** — ele serve os
 arquivos estáticos, valida a senha e repassa mensagens de sinalização.
 
-Consequência boa: o container do Easypanel fica leve e 1080p é viável num VPS modesto.
+Consequência boa: o container do Easypanel fica leve e alta resolução é viável num VPS modesto.
 Consequência ruim: quem transmite manda uma cópia por pessoa (ver *Custo de upload* abaixo).
 
 ### Node em vez de PHP
@@ -161,7 +161,7 @@ depender de eventos de mute da trilha.
 
 ### Qualidade
 
-`getDisplayMedia` recebe `width: 1920`, `height: 1080`, `frameRate` conforme o preset, e áudio com
+`getDisplayMedia` recebe a largura e a altura da resolução escolhida, `frameRate` conforme o preset, e áudio com
 cancelamento de eco, supressão de ruído e ganho automático desligados — os três degradam som de
 jogo ou música.
 
@@ -174,8 +174,8 @@ Dois presets no botão de compartilhar:
 
 Além disso:
 
-- **Bitrate explícito** via `sender.setParameters()`, ~4 Mbps para 1080p. Sem isso o Chrome se
-  acanha e manda imagem borrada.
+- **Bitrate explícito** via `sender.setParameters()`: ~7 Mbps para 1440p, ~4 Mbps para 1080p. Sem
+  isso o Chrome se acanha e manda imagem borrada.
 - **VP9 preferido** por `setCodecPreferences` quando disponível, com queda para VP8 ou H264. VP9 é
   sensivelmente melhor para conteúdo de tela na mesma banda.
 
@@ -184,17 +184,23 @@ entrega o tamanho daquela janela.
 
 ### Custo de upload
 
-No mesh, quem transmite manda uma cópia separada para cada pessoa. A 4 Mbps de tela mais 1 Mbps de
-webcam:
+No mesh, quem transmite manda uma cópia separada para cada pessoa. O upload cresce com a resolução
+e com o tamanho da sala ao mesmo tempo (com a webcam ligada):
 
-| Pessoas na sala | Upload de quem transmite |
-|---|---|
-| 3 | ~10 Mbps |
-| 5 | ~20 Mbps |
+| Resolução | 2 pessoas | 3 pessoas | 5 pessoas |
+|---|---|---|---|
+| 1440p QHD | ~8 Mbps | ~16 Mbps | ~32 Mbps |
+| 1080p | ~5 Mbps | ~10 Mbps | ~20 Mbps |
+| 720p | ~3 Mbps | ~6 Mbps | ~12 Mbps |
 
-Fibra brasileira comum aguenta; plano com 10 Mbps de upload não. Mitigação: padrão de 1080p com
-até 3 pessoas, sugestão de 720p quando a sala cresce, seletor manual sempre disponível e selo ao
-vivo com resolução, fps e bitrate reais lidos de `getStats()`.
+Fibra brasileira comum aguenta 1080p; plano com 10 Mbps de upload não. QHD é o teto do projeto —
+acima disso o gargalo migra do codificador para o upload de quem transmite, e o mesh deixa de ser a
+arquitetura certa.
+
+Mitigação: 1080p continua o padrão e QHD é opt-in; a sala compara o bitrate escolhido com o
+recomendado para o número de pessoas e avisa uma vez quando a conta não fecha; o seletor manual
+está sempre disponível; e o selo ao vivo mostra resolução, fps e bitrate reais lidos de
+`getStats()`.
 
 ---
 
@@ -269,7 +275,7 @@ transmissão, sair e voltar, sala cheia, recusa de permissão.
 
 ## Critérios de sucesso
 
-1. Duas pessoas em redes domésticas diferentes se veem em 1080p com o som do app transmitido.
+1. Duas pessoas em redes domésticas diferentes se veem em 1440p com o som do app transmitido.
 2. Escolher entre tela inteira e janela de app específico usa o seletor nativo do navegador.
 3. Começar e parar de transmitir responde na hora, sem congelar as outras conexões.
 4. Trocar a senha é editar um campo no Easypanel e reiniciar.

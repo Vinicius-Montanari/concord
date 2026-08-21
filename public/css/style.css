@@ -7,7 +7,7 @@
    conteúdo; tudo em volta é leitura de estado.
 
    Nada de blur em área grande nem animação contínua sobre o vídeo — durante a
-   codificação de 1080p cada ciclo de GPU faz falta.
+   codificação em alta resolução cada ciclo de GPU faz falta.
    ========================================================================== */
 
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Azeret+Mono:wght@400;500;600&display=swap');
@@ -306,30 +306,7 @@ select.field {
   width: min(430px, 100%);
   margin-left: max(24px, min(12vw, 160px));
   position: relative;
-  padding-left: 28px;
   animation: rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* A faixa de barras de cor encostada na lateral do painel. */
-.gate__panel::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 4px;
-  bottom: 4px;
-  width: 6px;
-  border-radius: 1px;
-  opacity: 0.75;
-  background: linear-gradient(
-    to bottom,
-    #c0c0c0 0 14.28%,
-    #c0c000 14.28% 28.56%,
-    #00c0c0 28.56% 42.84%,
-    #00c000 42.84% 57.12%,
-    #c000c0 57.12% 71.4%,
-    #c00000 71.4% 85.68%,
-    #0000c0 85.68% 100%
-  );
 }
 
 .gate__head {

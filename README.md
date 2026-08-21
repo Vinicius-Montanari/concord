@@ -1,6 +1,6 @@
 # Concord
 
-Compartilhamento de tela em até 1080p, no navegador, protegido por senha.
+Compartilhamento de tela em até 1440p (QHD), no navegador, protegido por senha.
 Escolha entre transmitir a tela inteira ou a janela de um app específico, com o
 som do que está sendo transmitido junto.
 
@@ -14,7 +14,7 @@ grupo — a voz pode continuar lá, o Concord resolve tela e áudio do app.
 Servidor burro, navegador esperto. O container faz três coisas: serve os
 arquivos, valida a senha e repassa mensagens de sinalização. **Nenhum byte de
 vídeo passa por ele** — a tela vai direto de um navegador ao outro (mesh P2P).
-É isso que torna 1080p viável num VPS modesto.
+É isso que torna QHD viável num VPS modesto.
 
 ```
 navegador ──sinalização (WebSocket)──> container ──> navegador
@@ -90,18 +90,25 @@ ao compartilhar uma **aba** ou a **tela inteira** no Windows. Compartilhar a
 janela de um app específico **não** traz o áudio — limitação do navegador, não
 do Concord. Firefox e Safari não capturam em caso nenhum.
 
-### Sobre 1080p e quantidade de gente
+### Sobre resolução e quantidade de gente
 
-No mesh, quem transmite manda uma cópia separada para cada pessoa:
+No mesh, quem transmite manda **uma cópia separada para cada pessoa**. O upload
+necessário cresce com a resolução e com o tamanho da sala ao mesmo tempo
+(números com a webcam ligada):
 
-| Pessoas na sala | Upload de quem transmite |
-|---|---|
-| 3 | ~10 Mbps |
-| 5 | ~20 Mbps |
+| Resolução | 2 pessoas | 3 pessoas | 5 pessoas |
+|---|---|---|---|
+| 1440p QHD | ~8 Mbps | ~16 Mbps | ~32 Mbps |
+| 1080p | ~5 Mbps | ~10 Mbps | ~20 Mbps |
+| 720p | ~3 Mbps | ~6 Mbps | ~12 Mbps |
 
-Fibra comum aguenta. Se travar, baixe para 720p no seletor — o cabeçalho de
-cada tile mostra resolução, fps e bitrate reais para você decidir com dado, não
-com palpite.
+Por isso **1080p é o padrão e QHD é opt-in**: a dois funciona bem em fibra
+comum, mas numa sala cheia pede upload que poucos planos entregam. Quando a
+conta começa a ficar salgada, a sala avisa sozinha.
+
+O cabeçalho de cada tile mostra resolução, fps e bitrate reais — dá para
+decidir com dado em vez de palpite. E lembre: `getDisplayMedia` só reduz, nunca
+amplia. Pedir QHD num monitor 1080p entrega 1080p.
 
 ---
 
@@ -138,7 +145,7 @@ vale rodar o checklist:
 - [ ] Compartilhar tela aparece na outra janela em poucos segundos.
 - [ ] Trocar de app no meio da transmissão não derruba a conexão.
 - [ ] Parar pela barra nativa do navegador atualiza o botão e some o tile.
-- [ ] Trocar 1080p → 720p no ar muda o bitrate no cabeçalho do tile.
+- [ ] Trocar 1440p → 720p no ar muda o bitrate no cabeçalho do tile.
 - [ ] Câmera liga e desliga, e aparece na fita do canto.
 - [ ] Sair e voltar remonta tudo.
 - [ ] Com `MAX_PEERS_PER_ROOM=1`, a segunda pessoa vê "Sala cheia".

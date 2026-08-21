@@ -102,12 +102,20 @@ function updatePeerCount() {
   const total = (mesh?.size ?? 0) + 1;
   dom.peerCount.textContent = total === 1 ? 'só você' : `${total} na sala`;
 
-  if (suggestedOnce || total <= 3 || dom.resolution.value !== '1080p') return;
+  if (suggestedOnce || total < 3) return;
+
+  // O aviso sai comparando bitrate, não o nome da resolução: assim continua
+  // certo quando a escala mudar.
+  const atual = RESOLUTIONS[dom.resolution.value] ?? RESOLUTIONS[DEFAULT_RESOLUTION];
+  const sugerida = RESOLUTIONS[suggestedResolution(total)];
+  if (atual.maxBitrate <= sugerida.maxBitrate) return;
+
+  const upload = Math.round((atual.maxBitrate * (total - 1)) / 1_000_000);
 
   suggestedOnce = true;
   ui.toast(
-    `Com ${total} pessoas, cada transmissão em 1080p sobe uma cópia por pessoa. ` +
-      `Se travar, ${RESOLUTIONS[suggestedResolution(total)].label} resolve.`,
+    `Com ${total} pessoas, transmitir em ${atual.label} pede cerca de ${upload} Mbps ` +
+      `de upload — uma cópia por pessoa. Se travar, ${sugerida.label} resolve.`,
     'warn'
   );
 }

@@ -179,7 +179,7 @@ export function createPeer({ peerId, selfId, iceServers, sendSignal, onConnectio
     },
 
     /**
-     * Sem teto explícito o Chrome se acanha e manda 1080p borrado. O
+     * Sem teto explícito o Chrome se acanha e manda imagem borrada. O
      * `degradationPreference` diz o que sacrificar quando a banda aperta.
      */
     async applyQuality({ maxBitrate, degradationPreference }) {

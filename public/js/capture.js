@@ -26,7 +26,17 @@ export const PRESETS = {
   },
 };
 
+/**
+ * O teto é QHD. Acima disso o mesh deixa de fazer sentido: a 4K cada
+ * transmissão passaria de 20 Mbps por espectador, e o gargalo migra do
+ * codificador para o upload de quem transmite.
+ *
+ * Os bitrates seguem a razão de pixels, não uma escala linear — 1440p tem 1,78×
+ * os pixels de 1080p, e conteúdo de tela comprime bem porque boa parte do
+ * quadro é estática.
+ */
 export const RESOLUTIONS = {
+  '1440p': { label: '1440p QHD', width: 2560, height: 1440, maxBitrate: 7_000_000 },
   '1080p': { label: '1080p', width: 1920, height: 1080, maxBitrate: 4_000_000 },
   '720p': { label: '720p', width: 1280, height: 720, maxBitrate: 2_000_000 },
   '480p': { label: '480p', width: 854, height: 480, maxBitrate: 1_000_000 },
@@ -110,10 +120,14 @@ export function onStreamEnded(stream, callback) {
 }
 
 /**
- * Acima de três pessoas o mesh manda cópias demais para o upload de um plano
- * comum aguentar 1080p. A sugestão aparece; a decisão continua sendo de quem
- * transmite.
+ * Quanto mais gente na sala, mais cópias quem transmite precisa subir. QHD só
+ * se sustenta a dois; de três em diante 1080p é o teto confortável, e acima de
+ * quatro vale cair para 720p.
+ *
+ * É sugestão, não trava: quem tem upload sobrando escolhe o que quiser.
  */
 export function suggestedResolution(peerCount) {
-  return peerCount > 3 ? '720p' : '1080p';
+  if (peerCount > 4) return '720p';
+  if (peerCount >= 3) return '1080p';
+  return '1440p';
 }

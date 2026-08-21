@@ -58,7 +58,11 @@
           </select>
 
           <select class="field" id="resolution" title="Resolução da transmissão">
-            <option value="1080p">1080p</option>
+            <option value="1440p">1440p QHD</option>
+            <!-- 1080p continua o padrão: QHD é opt-in porque quase dobra o
+                 upload de quem transmite, e no mesh isso vira uma cópia por
+                 pessoa na sala. -->
+            <option value="1080p" selected>1080p</option>
             <option value="720p">720p</option>
             <option value="480p">480p</option>
           </select>
