@@ -1,0 +1,167 @@
+/**
+ * Express, arquivos estáticos e rotas.
+ *
+ * Não implementa regra de auth nem de sala — delega para `auth.js` e
+ * `signaling.js`. O que mora aqui é o transporte.
+ */
+
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import express from 'express';
+
+import { loadConfig, ConfigError } from './config.js';
+import {
+  COOKIE_NAME,
+  clearedCookie,
+  createRateLimiter,
+  parseCookies,
+  sessionCookie,
+  signSession,
+  verifyPassword,
+  verifySession,
+} from './auth.js';
+import { attachSignaling } from './signaling.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(here, '..', 'public');
+const VIEWS_DIR = path.join(here, 'views');
+
+export function createApp(config) {
+  const app = express();
+
+  // Atrás do Traefik do Easypanel, sem isto `req.ip` seria sempre o IP do
+  // proxy — e um único abusador bloquearia o login de todo mundo.
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  const loginLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+
+  app.use(express.json({ limit: '4kb' }));
+
+  function currentSession(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    return verifySession(cookies[COOKIE_NAME], config.sessionSecret);
+  }
+
+  function requireAuth(req, res, next) {
+    const session = currentSession(req);
+    if (!session) {
+      if (req.accepts('html') && req.method === 'GET') return res.redirect('/');
+      return res.status(401).json({ error: 'Não autenticado.' });
+    }
+    req.session = session;
+    next();
+  }
+
+  // Healthcheck fica antes de tudo e sem auth: é o Docker quem chama.
+  app.get('/healthz', (req, res) => {
+    res.json({ ok: true, uptime: Math.round(process.uptime()) });
+  });
+
+  app.get('/api/session', (req, res) => {
+    res.json({ authenticated: Boolean(currentSession(req)) });
+  });
+
+  app.post('/api/login', (req, res) => {
+    const attempt = loginLimiter.hit(req.ip);
+    if (!attempt.allowed) {
+      const seconds = Math.ceil(attempt.retryAfterMs / 1000);
+      res.set('Retry-After', String(seconds));
+      return res.status(429).json({
+        error: `Tentativas demais. Tente de novo em ${Math.ceil(seconds / 60)} min.`,
+      });
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!verifyPassword(password, config.accessPassword)) {
+      return res.status(401).json({
+        error: 'Senha incorreta.',
+        remaining: attempt.remaining,
+      });
+    }
+
+    loginLimiter.reset(req.ip);
+
+    const token = signSession(config.sessionSecret, { ttlDays: config.sessionTtlDays });
+    res.set(
+      'Set-Cookie',
+      sessionCookie(token, { secure: config.isProduction, ttlDays: config.sessionTtlDays })
+    );
+    res.json({ ok: true });
+  });
+
+  app.post('/api/logout', (req, res) => {
+    res.set('Set-Cookie', clearedCookie({ secure: config.isProduction }));
+    res.json({ ok: true });
+  });
+
+  // Montada no servidor para que credenciais de TURN nunca apareçam no
+  // JavaScript entregue ao navegador.
+  app.get('/api/ice', requireAuth, (req, res) => {
+    res.json({ iceServers: config.iceServers, maxPeers: config.maxPeersPerRoom });
+  });
+
+  app.use(
+    express.static(PUBLIC_DIR, {
+      index: 'index.html',
+      extensions: false,
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('.html')) res.set('Cache-Control', 'no-cache');
+      },
+    })
+  );
+
+  // A sala vive fora de `public/` justamente para não ser servida sem passar
+  // por aqui.
+  app.get('/s/:room', requireAuth, (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(VIEWS_DIR, 'room.html'));
+  });
+
+  app.use((req, res) => {
+    if (req.accepts('html')) return res.redirect('/');
+    res.status(404).json({ error: 'Não encontrado.' });
+  });
+
+  return app;
+}
+
+export function startServer(config) {
+  const app = createApp(config);
+  const httpServer = createServer(app);
+
+  attachSignaling(httpServer, config);
+
+  httpServer.listen(config.port, () => {
+    const turn = config.turnUrl ? 'com TURN' : 'somente STUN';
+    console.log(`Concord ouvindo na porta ${config.port} (${turn}).`);
+  });
+
+  const shutdown = (signal) => {
+    console.log(`Recebido ${signal}, encerrando.`);
+    httpServer.close(() => process.exit(0));
+    // Se sobrar conexão pendurada, não vale segurar o deploy indefinidamente.
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  return httpServer;
+}
+
+const isEntrypoint = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+
+if (isEntrypoint) {
+  try {
+    startServer(loadConfig());
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      console.error(`\nConcord não subiu: ${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
