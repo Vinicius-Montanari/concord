@@ -154,20 +154,6 @@ select {
   color: var(--text);
 }
 
-/* Barras de cor SMPTE — a assinatura visual do projeto. */
-.bars {
-  background: linear-gradient(
-    to bottom,
-    #c0c0c0 0 14.28%,
-    #c0c000 14.28% 28.56%,
-    #00c0c0 28.56% 42.84%,
-    #00c000 42.84% 57.12%,
-    #c000c0 57.12% 71.4%,
-    #c00000 71.4% 85.68%,
-    #0000c0 85.68% 100%
-  );
-}
-
 .btn {
   display: inline-flex;
   align-items: center;
@@ -406,13 +392,6 @@ select.field {
   font-size: 13px;
 }
 
-.topbar__bars {
-  width: 3px;
-  height: 20px;
-  border-radius: 1px;
-  opacity: 0.8;
-}
-
 .topbar__room {
   display: flex;
   align-items: center;
@@ -599,23 +578,6 @@ select.field {
     ),
     var(--ink-100);
   text-align: center;
-}
-
-.nosignal__bars {
-  width: 190px;
-  height: 62px;
-  border-radius: 1px;
-  opacity: 0.34;
-  background: linear-gradient(
-    to right,
-    #c0c0c0 0 14.28%,
-    #c0c000 14.28% 28.56%,
-    #00c0c0 28.56% 42.84%,
-    #00c000 42.84% 57.12%,
-    #c000c0 57.12% 71.4%,
-    #c00000 71.4% 85.68%,
-    #0000c0 85.68% 100%
-  );
 }
 
 .nosignal__title {
