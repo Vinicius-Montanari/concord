@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Concord — sala</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ff3b30'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body>
+    <div class="room">
+      <header class="topbar">
+        <div class="topbar__bars bars" aria-hidden="true"></div>
+        <div class="topbar__brand">
+          <span class="tally" id="self-tally" data-state="ready" aria-hidden="true"></span>
+          <span class="wordmark">Concord</span>
+        </div>
+
+        <div class="topbar__room">
+          <span class="label">sala</span>
+          <span id="room-name">—</span>
+        </div>
+        <button class="btn" id="copy-link" title="Copiar o link desta sala">Copiar link</button>
+
+        <div class="topbar__spacer"></div>
+
+        <div class="topbar__meta">
+          <span class="readout" id="conn-status">conectando…</span>
+          <span class="readout" id="peer-count">—</span>
+          <a class="btn" href="/">Sair</a>
+        </div>
+      </header>
+
+      <main class="stage" id="stage" data-count="0">
+        <section class="nosignal" id="nosignal">
+          <div class="nosignal__bars" aria-hidden="true"></div>
+          <div class="nosignal__title">Sem sinal</div>
+          <p class="nosignal__hint">
+            Ninguém está transmitindo. Aperte <strong>Compartilhar tela</strong> e escolha uma
+            janela, uma aba ou a tela inteira.
+          </p>
+        </section>
+      </main>
+
+      <div class="filmstrip" id="filmstrip"></div>
+
+      <footer class="controls">
+        <div class="controls__group">
+          <button class="btn btn--live" id="share" data-active="false">
+            <span class="tally" id="share-tally" data-state="off" aria-hidden="true"></span>
+            <span id="share-label">Compartilhar tela</span>
+          </button>
+
+          <select class="field" id="preset" title="O que priorizar quando a banda apertar">
+            <option value="motion">Jogo / Vídeo</option>
+            <option value="detail">Texto / Código</option>
+          </select>
+
+          <select class="field" id="resolution" title="Resolução da transmissão">
+            <option value="1080p">1080p</option>
+            <option value="720p">720p</option>
+            <option value="480p">480p</option>
+          </select>
+        </div>
+
+        <div class="controls__divider" aria-hidden="true"></div>
+
+        <div class="controls__group">
+          <button class="btn" id="camera" data-active="false">Câmera</button>
+        </div>
+
+        <div class="controls__spacer"></div>
+
+        <span class="readout" id="hint"></span>
+      </footer>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <div class="blocker" id="blocker" hidden>
+      <div class="blocker__title" id="blocker-title">Erro</div>
+      <p class="blocker__text" id="blocker-text"></p>
+      <a class="btn btn--primary" href="/">Voltar ao início</a>
+    </div>
+
+    <script type="module" src="/js/room.js"></script>
+  </body>
+</html>

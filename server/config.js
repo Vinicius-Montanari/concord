@@ -6,11 +6,52 @@
  * prefere morrer no boot a subir sem senha.
  */
 
+import { readFileSync } from 'node:fs';
+
 class ConfigError extends Error {
   constructor(message) {
     super(message);
     this.name = 'ConfigError';
   }
+}
+
+/**
+ * Lê um `.env` do diretório do projeto, se houver, sem dependência externa.
+ *
+ * Serve só ao desenvolvimento local: no Easypanel as variáveis chegam pelo
+ * ambiente de verdade. O que já está em `process.env` sempre vence — um
+ * arquivo esquecido no disco não pode sobrepor a configuração do container.
+ */
+export function loadDotEnv(filePath, env = process.env) {
+  let contents;
+  try {
+    contents = readFileSync(filePath, 'utf8');
+  } catch {
+    return env;
+  }
+
+  for (const line of contents.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const separator = trimmed.indexOf('=');
+    if (separator < 1) continue;
+
+    const key = trimmed.slice(0, separator).trim();
+    if (key in env) continue;
+
+    let value = trimmed.slice(separator + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+
+    env[key] = value;
+  }
+
+  return env;
 }
 
 function required(env, key) {

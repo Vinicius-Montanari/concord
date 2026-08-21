@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import express from 'express';
 
-import { loadConfig, ConfigError } from './config.js';
+import { loadConfig, loadDotEnv, ConfigError } from './config.js';
 import {
   COOKIE_NAME,
   clearedCookie,
@@ -44,12 +44,23 @@ export function createApp(config) {
     return verifySession(cookies[COOKIE_NAME], config.sessionSecret);
   }
 
-  function requireAuth(req, res, next) {
+  /**
+   * Página sem sessão vai para o início; endpoint sem sessão recebe 401.
+   *
+   * São dois middlewares em vez de um esperto porque o cabeçalho `Accept` não
+   * decide isso: quase todo cliente manda o coringa, e um `fetch` que segue um
+   * 302 até o HTML do login quebra de um jeito difícil de diagnosticar.
+   */
+  function requireAuthPage(req, res, next) {
     const session = currentSession(req);
-    if (!session) {
-      if (req.accepts('html') && req.method === 'GET') return res.redirect('/');
-      return res.status(401).json({ error: 'Não autenticado.' });
-    }
+    if (!session) return res.redirect('/');
+    req.session = session;
+    next();
+  }
+
+  function requireAuthApi(req, res, next) {
+    const session = currentSession(req);
+    if (!session) return res.status(401).json({ error: 'Não autenticado.' });
     req.session = session;
     next();
   }
@@ -99,7 +110,7 @@ export function createApp(config) {
 
   // Montada no servidor para que credenciais de TURN nunca apareçam no
   // JavaScript entregue ao navegador.
-  app.get('/api/ice', requireAuth, (req, res) => {
+  app.get('/api/ice', requireAuthApi, (req, res) => {
     res.json({ iceServers: config.iceServers, maxPeers: config.maxPeersPerRoom });
   });
 
@@ -115,14 +126,14 @@ export function createApp(config) {
 
   // A sala vive fora de `public/` justamente para não ser servida sem passar
   // por aqui.
-  app.get('/s/:room', requireAuth, (req, res) => {
+  app.get('/s/:room', requireAuthPage, (req, res) => {
     res.set('Cache-Control', 'no-cache');
     res.sendFile(path.join(VIEWS_DIR, 'room.html'));
   });
 
   app.use((req, res) => {
-    if (req.accepts('html')) return res.redirect('/');
-    res.status(404).json({ error: 'Não encontrado.' });
+    if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Não encontrado.' });
+    res.redirect('/');
   });
 
   return app;
@@ -156,6 +167,8 @@ const isEntrypoint = process.argv[1] && fileURLToPath(import.meta.url) === path.
 
 if (isEntrypoint) {
   try {
+    // Conveniência de desenvolvimento; em produção o ambiente já vem pronto.
+    loadDotEnv(path.join(here, '..', '.env'));
     startServer(loadConfig());
   } catch (error) {
     if (error instanceof ConfigError) {

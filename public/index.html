@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Concord</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ff3b30'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body>
+    <main class="gate">
+      <div class="gate__panel">
+        <div class="gate__head">
+          <span class="tally" data-state="ready" aria-hidden="true"></span>
+          <h1 class="gate__title">Concord</h1>
+        </div>
+        <p class="gate__tagline">Transmissão privada &middot; até 1080p</p>
+
+        <form id="step-password" class="gate__step">
+          <div class="gate__row">
+            <label class="label" for="password">Senha de acesso</label>
+            <input
+              class="field"
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="••••••••••"
+              required
+              autofocus
+            />
+          </div>
+          <div class="alert" id="password-error" role="alert" hidden></div>
+          <div class="gate__actions">
+            <button class="btn btn--primary" type="submit" id="password-submit">Entrar</button>
+          </div>
+        </form>
+
+        <form id="step-room" class="gate__step" hidden>
+          <div class="gate__row">
+            <label class="label" for="nick">Seu apelido</label>
+            <input
+              class="field"
+              id="nick"
+              name="nick"
+              maxlength="24"
+              autocomplete="nickname"
+              placeholder="como você aparece na sala"
+              required
+            />
+          </div>
+          <div class="gate__row">
+            <label class="label" for="room">Sala</label>
+            <input
+              class="field"
+              id="room"
+              name="room"
+              maxlength="40"
+              placeholder="ex.: lol"
+              required
+            />
+          </div>
+          <div class="alert" id="room-error" role="alert" hidden></div>
+          <div class="gate__actions">
+            <button class="btn btn--primary" type="submit">Abrir sala</button>
+            <button class="btn" type="button" id="logout">Sair</button>
+          </div>
+        </form>
+
+        <div class="alert alert--warn" id="unsupported" hidden>
+          Este navegador não compartilha tela. Use Chrome ou Edge no computador.
+        </div>
+
+        <p class="gate__foot">
+          Quem tiver o link da sala e a senha entra junto.<br />
+          O som do app transmitido só viaja no <kbd>Chrome</kbd> ou <kbd>Edge</kbd>.
+        </p>
+      </div>
+    </main>
+
+    <script type="module" src="/js/login.js"></script>
+  </body>
+</html>

@@ -1,0 +1,846 @@
+/* ==========================================================================
+   Concord — console de transmissão
+
+   Direção: equipamento de broadcast. Superfícies quase pretas, fios de cabelo
+   em vez de bordas gordas, rótulos em versalete monoespaçado, e uma única cor
+   quente que só aparece quando algo está de fato acontecendo. A imagem é o
+   conteúdo; tudo em volta é leitura de estado.
+
+   Nada de blur em área grande nem animação contínua sobre o vídeo — durante a
+   codificação de 1080p cada ciclo de GPU faz falta.
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Azeret+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --ink-000: #060709;
+  --ink-100: #0b0d10;
+  --ink-200: #131519;
+  --ink-300: #1a1d22;
+  --ink-400: #22262c;
+
+  --line: #24282e;
+  --line-hot: #333941;
+
+  --text: #e9e6df;
+  --text-dim: #8b9099;
+  --text-mute: #575d66;
+
+  --amber: #f2a516;
+  --amber-deep: #b97a06;
+  --amber-ghost: rgba(242, 165, 22, 0.12);
+
+  --live: #ff3b30;
+  --live-ghost: rgba(255, 59, 48, 0.14);
+  --good: #35d07f;
+
+  --font-ui: 'Archivo', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Azeret Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+  --radius: 2px;
+  --bar-h: 56px;
+
+  /* Grão fixo. Sem animação: é textura, não efeito. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.32'/%3E%3C/svg%3E");
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ink-100);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: var(--grain);
+  opacity: 0.035;
+  pointer-events: none;
+  z-index: 9999;
+  mix-blend-mode: overlay;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: var(--amber);
+  color: var(--ink-000);
+}
+
+:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Peças recorrentes
+   -------------------------------------------------------------------------- */
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+}
+
+.readout {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+}
+
+/* Tally: a luz vermelha do estúdio. Só pulsa quando está no ar. */
+.tally {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-400);
+  box-shadow: inset 0 0 0 1px var(--line-hot);
+  flex: none;
+}
+
+.tally[data-state='ready'] {
+  background: var(--amber-deep);
+  box-shadow: 0 0 0 1px var(--amber-deep), 0 0 8px var(--amber-ghost);
+}
+
+.tally[data-state='live'] {
+  background: var(--live);
+  box-shadow: 0 0 0 1px var(--live), 0 0 10px var(--live-ghost);
+  animation: tally-pulse 2s ease-in-out infinite;
+}
+
+@keyframes tally-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.wordmark {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+/* Barras de cor SMPTE — a assinatura visual do projeto. */
+.bars {
+  background: linear-gradient(
+    to bottom,
+    #c0c0c0 0 14.28%,
+    #c0c000 14.28% 28.56%,
+    #00c0c0 28.56% 42.84%,
+    #00c000 42.84% 57.12%,
+    #c000c0 57.12% 71.4%,
+    #c00000 71.4% 85.68%,
+    #0000c0 85.68% 100%
+  );
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  background: var(--ink-300);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--ink-400);
+  border-color: var(--line-hot);
+  color: var(--text);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn[data-active='true'] {
+  background: var(--amber-ghost);
+  border-color: var(--amber-deep);
+  color: var(--amber);
+}
+
+.btn--live[data-active='true'] {
+  background: var(--live-ghost);
+  border-color: var(--live);
+  color: var(--live);
+}
+
+.btn--primary {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--ink-000);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: #ffb733;
+  border-color: #ffb733;
+  color: var(--ink-000);
+}
+
+.field {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  background: var(--ink-000);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  transition: border-color 120ms ease;
+}
+
+.field::placeholder {
+  color: var(--text-mute);
+  letter-spacing: 0.02em;
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--amber-deep);
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--live);
+}
+
+select.field {
+  height: 36px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: var(--ink-300);
+  cursor: pointer;
+}
+
+.alert {
+  padding: 10px 12px;
+  border-left: 2px solid var(--live);
+  background: var(--live-ghost);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  letter-spacing: 0.03em;
+  color: #ffb3ae;
+}
+
+.alert--warn {
+  border-left-color: var(--amber);
+  background: var(--amber-ghost);
+  color: #f5cd7e;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   Entrada
+   -------------------------------------------------------------------------- */
+
+.gate {
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  padding: 40px 24px;
+  background:
+    radial-gradient(120% 80% at 12% 0%, rgba(242, 165, 22, 0.05), transparent 60%),
+    radial-gradient(90% 70% at 90% 100%, rgba(255, 59, 48, 0.04), transparent 55%),
+    var(--ink-100);
+}
+
+.gate__panel {
+  width: min(430px, 100%);
+  margin-left: max(24px, min(12vw, 160px));
+  position: relative;
+  padding-left: 28px;
+  animation: rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* A faixa de barras de cor encostada na lateral do painel. */
+.gate__panel::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 6px;
+  border-radius: 1px;
+  opacity: 0.75;
+  background: linear-gradient(
+    to bottom,
+    #c0c0c0 0 14.28%,
+    #c0c000 14.28% 28.56%,
+    #00c0c0 28.56% 42.84%,
+    #00c000 42.84% 57.12%,
+    #c000c0 57.12% 71.4%,
+    #c00000 71.4% 85.68%,
+    #0000c0 85.68% 100%
+  );
+}
+
+.gate__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.gate__title {
+  margin: 0;
+  font-size: 34px;
+  line-height: 1;
+  letter-spacing: 0.26em;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.gate__tagline {
+  margin: 0 0 34px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+}
+
+.gate__step {
+  animation: rise 400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.gate__row {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.gate__actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 20px;
+}
+
+.gate__foot {
+  margin-top: 34px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.7;
+  letter-spacing: 0.08em;
+  color: var(--text-mute);
+}
+
+.gate__foot kbd {
+  font-family: inherit;
+  color: var(--text-dim);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Sala
+   -------------------------------------------------------------------------- */
+
+.room {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--bar-h) minmax(0, 1fr) auto;
+  height: 100%;
+  background: var(--ink-000);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  background: var(--ink-100);
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+
+.topbar__bars {
+  width: 3px;
+  height: 20px;
+  border-radius: 1px;
+  opacity: 0.8;
+}
+
+.topbar__room {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--ink-200);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.topbar__spacer {
+  flex: 1;
+}
+
+.topbar__meta {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+/* Palco: onde as telas compartilhadas aparecem. */
+.stage {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  min-height: 0;
+  overflow: auto;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  /* As linhas dividem a altura disponível em vez de encolher no topo; abaixo
+     de 240px o palco passa a rolar, que é melhor que tiles ilegíveis. */
+  grid-auto-rows: minmax(240px, 1fr);
+  align-content: stretch;
+}
+
+/* A sala tem no máximo cinco pessoas, então o arranjo de cada contagem cabe
+   escrito à mão. `auto-fit` acertaria a largura mas deixaria linha órfã: com
+   quatro telas ele faz 3+1, quando 2×2 aproveita muito melhor a tela. */
+.stage[data-count='1'] {
+  grid-template-columns: 1fr;
+}
+
+.stage[data-count='2'],
+.stage[data-count='3'],
+.stage[data-count='4'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stage[data-count='5'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.stage[data-focus='true'] {
+  grid-template-columns: 1fr;
+}
+
+.stage[data-focus='true'] .tile:not([data-focused='true']) {
+  display: none;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--ink-200);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  animation: tile-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tile[data-live='true'] {
+  border-color: var(--line-hot);
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tile__head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--ink-100);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.tile__nick {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile__stats {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--text-mute);
+  white-space: nowrap;
+}
+
+.tile__body {
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+  background: #000;
+}
+
+.tile__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+}
+
+.tile__expand {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  height: 28px;
+  padding: 0 10px;
+  background: rgba(6, 7, 9, 0.78);
+  border: 1px solid var(--line-hot);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.tile:hover .tile__expand,
+.tile__expand:focus-visible {
+  opacity: 1;
+}
+
+.tile__expand:hover {
+  color: var(--amber);
+}
+
+/* Sem sinal: carta de ajuste em vez de retângulo vazio. */
+.nosignal {
+  grid-column: 1 / -1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  min-height: 260px;
+  padding: 40px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.014) 0 10px,
+      transparent 10px 20px
+    ),
+    var(--ink-100);
+  text-align: center;
+}
+
+.nosignal__bars {
+  width: 190px;
+  height: 62px;
+  border-radius: 1px;
+  opacity: 0.34;
+  background: linear-gradient(
+    to right,
+    #c0c0c0 0 14.28%,
+    #c0c000 14.28% 28.56%,
+    #00c0c0 28.56% 42.84%,
+    #00c000 42.84% 57.12%,
+    #c000c0 57.12% 71.4%,
+    #c00000 71.4% 85.68%,
+    #0000c0 85.68% 100%
+  );
+}
+
+.nosignal__title {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.nosignal__hint {
+  max-width: 42ch;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-mute);
+}
+
+/* Câmeras: fita de miniaturas sobre o palco. */
+.filmstrip {
+  position: absolute;
+  right: 16px;
+  bottom: 72px;
+  display: flex;
+  gap: 8px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.cam {
+  position: relative;
+  width: 168px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border: 1px solid var(--line-hot);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  animation: tile-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cam__video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cam--self .cam__video {
+  transform: scaleX(-1);
+}
+
+.cam__nick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 7px 4px;
+  background: linear-gradient(transparent, rgba(6, 7, 9, 0.9));
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Barra de controle */
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--ink-100);
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.controls__group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.controls__divider {
+  width: 1px;
+  height: 24px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.controls__spacer {
+  flex: 1;
+}
+
+/* Aviso flutuante (permissão negada, sala cheia, reconexão) */
+.toasts {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--bar-h) + 24px);
+  transform: translateX(-50%);
+  display: grid;
+  gap: 8px;
+  width: min(560px, calc(100vw - 32px));
+  z-index: 200;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  background: var(--ink-200);
+  border: 1px solid var(--line-hot);
+  border-left-width: 2px;
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+  animation: rise 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.toast[data-kind='error'] {
+  border-left-color: var(--live);
+  color: #ffb3ae;
+}
+
+.toast[data-kind='warn'] {
+  border-left-color: var(--amber);
+  color: #f5cd7e;
+}
+
+.toast[data-kind='info'] {
+  border-left-color: var(--good);
+}
+
+/* Tela cheia de bloqueio (navegador sem suporte, desconectado, erro fatal) */
+.blocker {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 32px;
+  background: rgba(6, 7, 9, 0.94);
+  text-align: center;
+  z-index: 500;
+}
+
+.blocker__title {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--live);
+}
+
+.blocker__text {
+  max-width: 48ch;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-dim);
+}
+
+@media (max-width: 720px) {
+  .gate__panel {
+    margin-left: 0;
+  }
+
+  .stage {
+    grid-template-columns: 1fr;
+  }
+
+  .filmstrip {
+    right: 8px;
+    bottom: 108px;
+  }
+
+  .cam {
+    width: 108px;
+  }
+
+  .topbar__meta .readout {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
