@@ -143,6 +143,8 @@ vale rodar o checklist:
 
 - [ ] Duas janelas na mesma sala se enxergam e o contador mostra 2.
 - [ ] Compartilhar tela aparece na outra janela em poucos segundos.
+- [ ] **As duas janelas transmitindo ao mesmo tempo, cada uma vendo a outra** — a conexão de mão
+      única não aparece testando só um sentido.
 - [ ] Trocar de app no meio da transmissão não derruba a conexão.
 - [ ] Parar pela barra nativa do navegador atualiza o botão e some o tile.
 - [ ] Trocar 1440p → 720p no ar muda o bitrate no cabeçalho do tile.

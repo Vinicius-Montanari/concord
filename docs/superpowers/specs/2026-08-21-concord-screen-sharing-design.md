@@ -146,7 +146,17 @@ podem ofertar simultaneamente e quebrar a conexão (*glare*). Em cada par, quem 
 comparação de string é o lado "educado" e cede na colisão. Determinístico, sem coordenação do
 servidor.
 
-**Trilhas reservadas.** Cada conexão nasce com três transceivers em ordem fixa:
+**Só um lado abre as m-lines.** Se os dois peers chamam `addTransceiver`, o navegador do lado que
+responde **não** reaproveita os que ele criou: deixa os três órfãos (`mid` nulo, nunca negociados) e
+fabrica outros três em `recvonly` para atender a oferta. O resultado é uma conexão de mão única —
+quem responde não reconhece o que recebe e não consegue transmitir nada.
+
+Por isso quem cria é sempre o lado impolido. O educado adota os transceivers que a oferta trouxe, na
+ordem das m-lines, e os vira para `sendrecv` **antes** de responder. Como as posições só existem
+depois da oferta nesse lado, o que se quer transmitir fica guardado e é aplicado assim que elas
+aparecem.
+
+**Trilhas reservadas.** As três posições têm ordem fixa:
 
 | Índice | Trilha |
 |---|---|
@@ -158,6 +168,10 @@ Começar ou parar de transmitir é `replaceTrack()` na trilha existente, não ad
 Resultado: uma única negociação ao entrar na sala e, depois disso, apertar "compartilhar" é troca
 instantânea, sem renegociação. A mensagem `state` avisa a interface do outro lado, em vez de
 depender de eventos de mute da trilha.
+
+As trilhas de recepção são presas a partir de `receiver.track` assim que as posições ficam
+conhecidas, e não pelo evento `ontrack` — que chega no meio do `setRemoteDescription`, antes de
+haver posição para associá-lo.
 
 ### Qualidade
 
