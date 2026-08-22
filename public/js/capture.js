@@ -82,17 +82,51 @@ function videoConstraints(resolutionKey, frameRate) {
   return constraints;
 }
 
+/**
+ * O que cada tipo de fonte faz com o áudio.
+ *
+ * Não é detalhe de implementação: é a diferença entre transmitir só o jogo e
+ * transmitir a conversa do Discord junto. A interface mostra isso na hora da
+ * escolha, e não depois.
+ */
+export const SURFACES = {
+  monitor: {
+    label: 'Tela inteira',
+    hint: 'Tudo que aparece no monitor.',
+    audio: 'Leva o som de tudo que toca no computador — Discord e notificações inclusive.',
+    audioKind: 'sistema',
+  },
+  window: {
+    label: 'Janela de app',
+    hint: 'Uma janela só, mesmo que outras fiquem na frente.',
+    audio: 'Sem áudio. O navegador não captura som de janela de app.',
+    audioKind: 'nenhum',
+  },
+  browser: {
+    label: 'Aba do navegador',
+    hint: 'Uma aba do Chrome ou Edge.',
+    audio: 'Leva só o som daquela aba. É a única forma de áudio isolado.',
+    audioKind: 'isolado',
+  },
+};
+
 export async function captureScreen({
   resolution = DEFAULTS.resolution,
   frameRate = DEFAULTS.frameRate,
   priority = DEFAULTS.priority,
+  surface = null,
 } = {}) {
   const profile = PRIORITIES[priority] ?? PRIORITIES[DEFAULTS.priority];
+
+  const constraints = videoConstraints(resolution, frameRate);
+  // Abre o seletor do navegador já na aba certa. Continua sendo uma dica: quem
+  // quiser escolher outro tipo ali dentro, escolhe.
+  if (surface && SURFACES[surface]) constraints.displaySurface = surface;
 
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
-      video: videoConstraints(resolution, frameRate),
+      video: constraints,
       // Os três processamentos de voz destroem som de jogo e de música.
       audio: {
         echoCancellation: false,
@@ -100,6 +134,14 @@ export async function captureScreen({
         autoGainControl: false,
         channelCount: 2,
       },
+      // A própria aba do Concord sai da lista: escolhê-la só produz o efeito
+      // túnel de espelho.
+      selfBrowserSurface: 'exclude',
+      // Põe o botão de trocar a fonte dentro da barra do navegador, para mudar
+      // o que está sendo transmitido sem derrubar a conexão.
+      surfaceSwitching: 'include',
+      systemAudio: 'include',
+      monitorTypeSurfaces: 'include',
     });
   } catch (error) {
     // Fechar o seletor sem escolher nada não é falha: é desistência.
@@ -134,6 +176,65 @@ export async function retuneScreen(stream, { resolution, frameRate, priority }) 
   } catch {
     return false;
   }
+}
+
+/**
+ * Dispositivos de entrada de áudio, para transmitir uma fonte específica em vez
+ * da mixagem do sistema.
+ *
+ * É o que torna possível o áudio isolado de um jogo nativo: com um cabo de
+ * áudio virtual, a saída do jogo vira um dispositivo de entrada, e a voz do
+ * Discord — que continua no dispositivo padrão — nunca passa por aqui.
+ *
+ * Os nomes dos dispositivos só aparecem depois de uma permissão de microfone;
+ * sem ela o navegador devolve a lista com rótulos vazios.
+ */
+export async function listAudioInputs() {
+  if (!navigator.mediaDevices?.enumerateDevices) return { devices: [], named: false };
+
+  let devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (device) => device.kind === 'audioinput'
+  );
+
+  const named = devices.every((device) => Boolean(device.label));
+  if (named || devices.length === 0) return { devices, named };
+
+  // Sem rótulo a lista é inútil — "Dispositivo 2" não diz nada. A permissão é
+  // pedida uma vez e liberada em seguida.
+  try {
+    const permission = await navigator.mediaDevices.getUserMedia({ audio: true });
+    for (const track of permission.getTracks()) track.stop();
+
+    devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+      (device) => device.kind === 'audioinput'
+    );
+    return { devices, named: devices.every((device) => Boolean(device.label)) };
+  } catch {
+    return { devices, named: false };
+  }
+}
+
+/** Captura um dispositivo de áudio cru: sem eco, sem ruído, sem ganho automático. */
+export async function captureAudioInput(deviceId) {
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      deviceId: { exact: deviceId },
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 2,
+    },
+    video: false,
+  });
+}
+
+/** Troca o áudio da captura de tela pelo de um dispositivo escolhido. */
+export function swapAudioTrack(stream, track) {
+  for (const existing of stream.getAudioTracks()) {
+    stream.removeTrack(existing);
+    existing.stop();
+  }
+  if (track) stream.addTrack(track);
 }
 
 export async function captureCamera() {

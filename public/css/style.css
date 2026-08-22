@@ -721,6 +721,122 @@ select.field {
   border-left-color: var(--good);
 }
 
+/* Tela própria de transmissão: escolher o tipo de fonte sabendo o que acontece
+   com o áudio. O seletor de janelas do navegador vem depois desta. */
+.picker {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(6, 7, 9, 0.9);
+  z-index: 400;
+}
+
+.picker__panel {
+  width: min(600px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 22px;
+  background: var(--ink-100);
+  border: 1px solid var(--line-hot);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  animation: rise 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.picker__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.picker__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.picker__options {
+  display: grid;
+  gap: 8px;
+}
+
+.source {
+  display: grid;
+  gap: 4px;
+  padding: 13px 15px;
+  text-align: left;
+  background: var(--ink-200);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.source:hover,
+.source:focus-visible {
+  background: var(--ink-300);
+  border-color: var(--amber-deep);
+}
+
+.source__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.source__hint {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* A consequência no áudio é o que mais importa aqui, então tem cor própria. */
+.source__audio {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: var(--text-mute);
+}
+
+.source__audio[data-kind='isolado'] {
+  color: var(--good);
+}
+
+.source__audio[data-kind='sistema'] {
+  color: var(--amber);
+}
+
+.picker__audio {
+  display: grid;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.picker__note {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--text-mute);
+}
+
+.picker__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 /* Tela cheia de bloqueio (navegador sem suporte, desconectado, erro fatal) */
 .blocker {
   position: fixed;

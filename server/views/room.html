@@ -73,6 +73,33 @@
 
     <div class="toasts" id="toasts" aria-live="polite"></div>
 
+    <!-- Tela própria de transmissão. O seletor de janelas do navegador é
+         obrigatório por segurança e vem depois desta; o que esta resolve é
+         escolher o TIPO de fonte sabendo o que acontece com o áudio, em vez de
+         descobrir no meio da transmissão. Os cartões são montados por room.js a
+         partir de capture.js. -->
+    <div class="picker" id="picker" hidden>
+      <div class="picker__panel" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+        <div class="picker__head">
+          <span class="tally" data-state="ready" aria-hidden="true"></span>
+          <h2 class="picker__title" id="picker-title">O que transmitir</h2>
+        </div>
+
+        <div class="picker__options" id="picker-options"></div>
+
+        <div class="picker__audio">
+          <label class="label" for="audio-source">Fonte de áudio</label>
+          <select class="field" id="audio-source"></select>
+          <p class="picker__note" id="audio-note"></p>
+        </div>
+
+        <div class="picker__foot">
+          <span class="readout" id="picker-quality"></span>
+          <button class="btn" type="button" id="picker-cancel">Cancelar</button>
+        </div>
+      </div>
+    </div>
+
     <div class="blocker" id="blocker" hidden>
       <div class="blocker__title" id="blocker-title">Erro</div>
       <p class="blocker__text" id="blocker-text"></p>

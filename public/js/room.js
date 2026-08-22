@@ -16,15 +16,19 @@ import {
   FRAME_RATES,
   PRIORITIES,
   RESOLUTIONS,
+  SURFACES,
   canCaptureSystemAudio,
   canShareScreen,
+  captureAudioInput,
   captureCamera,
   captureScreen,
   estimatedUploadMbps,
   formatBitrate,
+  listAudioInputs,
   onStreamEnded,
   retuneScreen,
   stopStream,
+  swapAudioTrack,
 } from './capture.js';
 
 const SELF = 'self';
@@ -49,6 +53,12 @@ const dom = {
   bitrate: document.getElementById('bitrate'),
   priority: document.getElementById('priority'),
   camera: document.getElementById('camera'),
+  picker: document.getElementById('picker'),
+  pickerOptions: document.getElementById('picker-options'),
+  pickerQuality: document.getElementById('picker-quality'),
+  pickerCancel: document.getElementById('picker-cancel'),
+  audioSource: document.getElementById('audio-source'),
+  audioNote: document.getElementById('audio-note'),
   hint: document.getElementById('hint'),
 };
 
@@ -199,9 +209,9 @@ function applyPeerState(peerId) {
 
 /* --------------------------------------------------------- compartilhamento */
 
-async function startSharing() {
+async function startSharing(surface) {
   try {
-    screenStream = await captureScreen(currentChoices());
+    screenStream = await captureScreen({ ...currentChoices(), surface });
   } catch (error) {
     if (error instanceof CaptureCancelled) return;
 
@@ -209,9 +219,21 @@ async function startSharing() {
     return;
   }
 
+  // Com um dispositivo escolhido, ele substitui o áudio da captura de tela —
+  // é o caminho para transmitir só o som do jogo, sem a voz do Discord.
+  const deviceId = dom.audioSource.value;
+  if (deviceId) {
+    try {
+      const audio = await captureAudioInput(deviceId);
+      swapAudioTrack(screenStream, audio.getAudioTracks()[0]);
+    } catch (error) {
+      ui.toast(`Não foi possível usar essa fonte de áudio: ${error.message}`, 'error');
+    }
+  }
+
   if (screenStream.getAudioTracks().length === 0 && canCaptureSystemAudio()) {
     ui.toast(
-      'Sem áudio nesta transmissão. O Chrome só captura som de aba ou de tela inteira — ' +
+      'Sem áudio nesta transmissão. O navegador só captura som de aba ou de tela inteira — ' +
         'janela de app não traz.',
       'warn'
     );
@@ -296,6 +318,82 @@ async function applyChoices() {
   }
 
   await mesh.setQuality(currentQuality());
+}
+
+/* -------------------------------------------------- tela de transmissão */
+
+/**
+ * O seletor de janelas do navegador é obrigatório e vem depois desta tela.
+ * O que esta resolve é escolher o TIPO de fonte já sabendo o que acontece com
+ * o áudio — a diferença entre transmitir só o jogo e transmitir a conversa do
+ * Discord junto.
+ */
+function buildPicker() {
+  dom.pickerOptions.replaceChildren();
+
+  for (const [key, surface] of Object.entries(SURFACES)) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'source';
+    card.dataset.surface = key;
+
+    const name = document.createElement('span');
+    name.className = 'source__name';
+    name.textContent = surface.label;
+
+    const hint = document.createElement('span');
+    hint.className = 'source__hint';
+    hint.textContent = surface.hint;
+
+    const audio = document.createElement('span');
+    audio.className = 'source__audio';
+    audio.dataset.kind = surface.audioKind;
+    audio.textContent = surface.audio;
+
+    card.append(name, hint, audio);
+    card.addEventListener('click', () => {
+      closePicker();
+      startSharing(key);
+    });
+
+    dom.pickerOptions.append(card);
+  }
+}
+
+/** Rótulos de dispositivo exigem permissão de microfone; só pedimos ao abrir. */
+async function buildAudioSources() {
+  const { devices, named } = await listAudioInputs();
+
+  const opcoes = [['', 'Áudio da própria captura']];
+  for (const device of devices) {
+    opcoes.push([device.deviceId, device.label || 'Dispositivo sem nome']);
+  }
+
+  const anterior = dom.audioSource.value;
+  fillSelect(dom.audioSource, opcoes, anterior);
+
+  dom.audioNote.textContent = named
+    ? 'Escolher um dispositivo substitui o som da captura. É assim que se transmite só o áudio de um jogo, com um cabo de áudio virtual.'
+    : 'Permita o microfone uma vez para o navegador revelar os nomes dos dispositivos.';
+}
+
+function openPicker() {
+  const { resolution, frameRate, bitrateMbps, priority } = currentChoices();
+  dom.pickerQuality.textContent = [
+    RESOLUTIONS[resolution]?.label ?? resolution,
+    `${frameRate} fps`,
+    formatBitrate(bitrateMbps),
+    PRIORITIES[priority]?.label ?? priority,
+  ].join(' · ');
+
+  dom.picker.hidden = false;
+  buildAudioSources();
+  dom.pickerOptions.querySelector('.source')?.focus();
+}
+
+function closePicker() {
+  dom.picker.hidden = true;
+  dom.share.focus();
 }
 
 /* ------------------------------------------------------------------- sinais */
@@ -468,7 +566,18 @@ if (!canShareScreen()) {
   ui.toast('Este navegador não captura o áudio do sistema. Use Chrome ou Edge para o som ir junto.', 'warn');
 }
 
-dom.share.addEventListener('click', () => (screenStream ? stopSharing() : startSharing()));
+buildPicker();
+
+dom.share.addEventListener('click', () => (screenStream ? stopSharing() : openPicker()));
+dom.pickerCancel.addEventListener('click', closePicker);
+
+dom.picker.addEventListener('click', (event) => {
+  if (event.target === dom.picker) closePicker();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !dom.picker.hidden) closePicker();
+});
 dom.camera.addEventListener('click', toggleCamera);
 
 for (const control of [dom.resolution, dom.framerate, dom.bitrate, dom.priority]) {

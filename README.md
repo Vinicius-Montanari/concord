@@ -71,8 +71,10 @@ que nenhum, porque o navegador tenta o relay e falha calado.
 1. Entrar com a senha.
 2. Escolher um apelido e um nome de sala. A URL vira `/s/<nome>`.
 3. Passar o link para quem vai junto. Quem tiver o link e a senha entra.
-4. **Compartilhar tela** abre o seletor nativo do navegador: Tela inteira,
-   Janela ou Aba.
+4. **Compartilhar tela** abre a tela de transmissão do Concord, onde você
+   escolhe o tipo de fonte já sabendo o que acontece com o áudio. Em seguida o
+   seletor do navegador aparece para escolher qual tela, janela ou aba — esse
+   é obrigatório e nenhuma página pode substituí-lo.
 
 ### Os quatro controles
 
@@ -104,10 +106,23 @@ próxima sessão.
 
 ### O que esperar do áudio
 
-O som do que está sendo transmitido só é capturado no **Chrome ou Edge**, e só
-ao compartilhar uma **aba** ou a **tela inteira** no Windows. Compartilhar a
-janela de um app específico **não** traz o áudio — limitação do navegador, não
-do Concord. Firefox e Safari não capturam em caso nenhum.
+| Tipo de fonte | Áudio |
+|---|---|
+| Aba do navegador | Só o som daquela aba. A única forma de áudio isolado sem instalar nada. |
+| Tela inteira | O som de tudo que toca no computador, Discord e notificações inclusive. |
+| Janela de app | Nenhum. O navegador não captura som de janela. |
+
+Isso é limitação do navegador, não do Concord: só Chrome e Edge capturam som de
+tela, e nenhum deles consegue isolar o áudio de um programa nativo. Firefox e
+Safari não capturam em caso nenhum.
+
+**Para transmitir só o som de um jogo nativo**, sem a voz do Discord junto, há
+um caminho: instalar um cabo de áudio virtual (VB-Cable, gratuito), mandar a
+saída do jogo para ele no mixer de volume do Windows, ligar *"Ouvir este
+dispositivo"* no CABLE Output apontando para o seu fone — para continuar
+ouvindo — e escolher o CABLE Output no campo **Fonte de áudio** da tela de
+transmissão. O Discord segue tocando no dispositivo padrão e nunca entra na
+captura.
 
 ### Sobre resolução e quantidade de gente
 
