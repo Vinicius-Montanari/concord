@@ -41,12 +41,71 @@ export async function listApps() {
  * seletor nenhum — é o que torna a escolha única.
  */
 export async function selectApp(sourceId) {
-  if (!bridge) return false;
+  if (!bridge) return { ok: false, audio: 'nenhum' };
 
   try {
     return await bridge.selectSource(sourceId);
   } catch (error) {
     console.error('[concord] não foi possível fixar a fonte', error);
-    return false;
+    return { ok: false, audio: 'nenhum' };
+  }
+}
+
+/**
+ * Monta a trilha de áudio do processo capturado.
+ *
+ * O programa nativo entrega PCM cru; um AudioWorklet o devolve como som, e o
+ * `MediaStreamAudioDestinationNode` o transforma numa trilha comum — daí para
+ * frente o WebRTC não sabe nem precisa saber de onde ela veio.
+ *
+ * Devolve `null` quando o app não está capturando por processo, e aí o áudio
+ * segue vindo da própria captura de tela.
+ */
+export async function createAppAudioTrack() {
+  if (!bridge?.onAudioChunk) return null;
+
+  const context = new AudioContext({ sampleRate: 48_000 });
+
+  // Contexto nasce suspenso pela política de autoplay, e suspenso o worklet
+  // nunca roda — a trilha sairia viva e muda.
+  if (context.state === 'suspended') await context.resume();
+
+  await context.audioWorklet.addModule('/js/pcm-player.worklet.js');
+
+  const player = new AudioWorkletNode(context, 'concord-pcm', {
+    numberOfInputs: 0,
+    numberOfOutputs: 1,
+    outputChannelCount: [2],
+  });
+
+  const destination = context.createMediaStreamDestination();
+  player.connect(destination);
+
+  const unsubscribe = bridge.onAudioChunk((chunk) => {
+    // `transfer` evita copiar: o buffer sai daqui e entra no worklet.
+    const copy = chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength);
+    player.port.postMessage(copy, [copy]);
+  });
+
+  const [track] = destination.stream.getAudioTracks();
+
+  // Fechar o contexto junto com a trilha, senão sobra um AudioContext por
+  // transmissão e o navegador acaba recusando novos.
+  const originalStop = track.stop.bind(track);
+  track.stop = () => {
+    unsubscribe?.();
+    originalStop();
+    context.close().catch(() => {});
+  };
+
+  return track;
+}
+
+/** Desliga o capturador nativo ao fim da transmissão. */
+export async function stopAppAudio() {
+  try {
+    await bridge?.stopAudio?.();
+  } catch (error) {
+    console.error('[concord] não foi possível parar o capturador', error);
   }
 }

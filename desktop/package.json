@@ -6,8 +6,9 @@
   "scripts": {
     "start": "electron .",
     "dev": "cross-env CONCORD_URL=http://localhost:3100 electron .",
-    "build": "electron-builder --win",
-    "diagnose": "electron electron/diagnose.js"
+    "build": "npm run build:native && electron-builder --win",
+    "diagnose": "electron electron/diagnose.js",
+    "build:native": "cargo build --release --manifest-path native/concord-audio/Cargo.toml"
   },
   "devDependencies": {
     "cross-env": "^7.0.3",
@@ -26,7 +27,13 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
-    }
+    },
+    "extraResources": [
+      {
+        "from": "native/concord-audio/target/release/concord-audio.exe",
+        "to": "concord-audio.exe"
+      }
+    ]
   },
   "license": "UNLICENSED",
   "private": true
