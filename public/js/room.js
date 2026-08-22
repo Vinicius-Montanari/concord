@@ -10,18 +10,21 @@ import { createMesh } from './mesh.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
 import {
+  BITRATES,
   CaptureCancelled,
-  DEFAULT_PRESET,
-  DEFAULT_RESOLUTION,
-  PRESETS,
+  DEFAULTS,
+  FRAME_RATES,
+  PRIORITIES,
   RESOLUTIONS,
   canCaptureSystemAudio,
   canShareScreen,
   captureCamera,
   captureScreen,
+  estimatedUploadMbps,
+  formatBitrate,
   onStreamEnded,
+  retuneScreen,
   stopStream,
-  suggestedResolution,
 } from './capture.js';
 
 const SELF = 'self';
@@ -40,9 +43,11 @@ const dom = {
   selfTally: document.getElementById('self-tally'),
   share: document.getElementById('share'),
   shareTally: document.getElementById('share-tally'),
-  preset: document.getElementById('preset'),
-  resolution: document.getElementById('resolution'),
   shareLabel: document.getElementById('share-label'),
+  resolution: document.getElementById('resolution'),
+  framerate: document.getElementById('framerate'),
+  bitrate: document.getElementById('bitrate'),
+  priority: document.getElementById('priority'),
   camera: document.getElementById('camera'),
   hint: document.getElementById('hint'),
 };
@@ -63,61 +68,115 @@ let signaling = null;
 let selfId = null;
 let screenStream = null;
 let cameraStream = null;
-let suggestedOnce = false;
 
 dom.roomName.textContent = roomId || '—';
 
-/* ---------------------------------------------------------------- pré-voo */
+/* ------------------------------------------------------------- controles */
 
-if (!canShareScreen()) {
-  ui.block(
-    'Navegador sem suporte',
-    'Este navegador não consegue compartilhar tela. Use Chrome ou Edge no computador.'
-  );
-  dom.share.disabled = true;
-} else if (!canCaptureSystemAudio()) {
-  dom.hint.textContent = 'sem áudio do sistema neste navegador';
+const PREFS_KEY = 'concord:qualidade';
+
+function fillSelect(select, entries, chosen) {
+  select.replaceChildren();
+
+  for (const [value, label] of entries) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if (value === String(chosen)) option.selected = true;
+    select.append(option);
+  }
 }
 
-if (!roomId) {
-  window.location.href = '/';
-} else if (!nick) {
-  // Sem apelido não dá para entrar; a tela inicial resolve isso.
-  window.location.href = '/';
+/** As opções saem de capture.js para não existirem duas listas para manter. */
+function buildControls() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
+  } catch {
+    /* Preferência corrompida: os padrões resolvem. */
+  }
+
+  const escolhas = { ...DEFAULTS, ...saved };
+
+  fillSelect(
+    dom.resolution,
+    Object.entries(RESOLUTIONS).map(([key, res]) => [key, res.label]),
+    escolhas.resolution
+  );
+  fillSelect(
+    dom.framerate,
+    FRAME_RATES.map((fps) => [String(fps), `${fps} fps`]),
+    escolhas.frameRate
+  );
+  fillSelect(
+    dom.bitrate,
+    BITRATES.map((mbps) => [mbps === null ? 'auto' : String(mbps), formatBitrate(mbps)]),
+    escolhas.bitrateMbps === null ? 'auto' : escolhas.bitrateMbps
+  );
+  fillSelect(
+    dom.priority,
+    Object.entries(PRIORITIES).map(([key, p]) => [key, p.label]),
+    escolhas.priority
+  );
+}
+
+function currentBitrateMbps() {
+  return dom.bitrate.value === 'auto' ? null : Number(dom.bitrate.value);
+}
+
+function currentChoices() {
+  return {
+    resolution: dom.resolution.value,
+    frameRate: Number(dom.framerate.value),
+    bitrateMbps: currentBitrateMbps(),
+    priority: dom.priority.value,
+  };
+}
+
+function rememberChoices() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(currentChoices()));
+  } catch {
+    /* Sem armazenamento: só não lembra na próxima. */
+  }
+}
+
+function currentQuality() {
+  const priority = PRIORITIES[dom.priority.value] ?? PRIORITIES[DEFAULTS.priority];
+  const mbps = currentBitrateMbps();
+
+  return {
+    // `null` significa sem teto: quem decide passa a ser o navegador.
+    maxBitrate: mbps === null ? null : mbps * 1_000_000,
+    degradationPreference: priority.degradationPreference,
+  };
+}
+
+/** Custo estimado de upload. Informação, não trava. */
+function updateHint() {
+  const peers = mesh?.size ?? 0;
+
+  if (peers === 0) {
+    dom.hint.textContent = '';
+    return;
+  }
+
+  const upload = estimatedUploadMbps({
+    bitrateMbps: currentBitrateMbps(),
+    peers,
+    camera: Boolean(cameraStream),
+  });
+
+  dom.hint.textContent =
+    upload === null ? 'bitrate a cargo do navegador' : `≈ ${upload} Mb/s de upload`;
 }
 
 /* ------------------------------------------------------------------ estado */
 
-function currentQuality() {
-  const preset = PRESETS[dom.preset.value] ?? PRESETS[DEFAULT_PRESET];
-  const size = RESOLUTIONS[dom.resolution.value] ?? RESOLUTIONS[DEFAULT_RESOLUTION];
-
-  return {
-    maxBitrate: size.maxBitrate,
-    degradationPreference: preset.degradationPreference,
-  };
-}
-
 function updatePeerCount() {
   const total = (mesh?.size ?? 0) + 1;
   dom.peerCount.textContent = total === 1 ? 'só você' : `${total} na sala`;
-
-  if (suggestedOnce || total < 3) return;
-
-  // O aviso sai comparando bitrate, não o nome da resolução: assim continua
-  // certo quando a escala mudar.
-  const atual = RESOLUTIONS[dom.resolution.value] ?? RESOLUTIONS[DEFAULT_RESOLUTION];
-  const sugerida = RESOLUTIONS[suggestedResolution(total)];
-  if (atual.maxBitrate <= sugerida.maxBitrate) return;
-
-  const upload = Math.round((atual.maxBitrate * (total - 1)) / 1_000_000);
-
-  suggestedOnce = true;
-  ui.toast(
-    `Com ${total} pessoas, transmitir em ${atual.label} pede cerca de ${upload} Mbps ` +
-      `de upload — uma cópia por pessoa. Se travar, ${sugerida.label} resolve.`,
-    'warn'
-  );
+  updateHint();
 }
 
 function announceState() {
@@ -138,14 +197,11 @@ function applyPeerState(peerId) {
   else ui.removeCam(peerId);
 }
 
-/* ---------------------------------------------------------- compartilhamento */
+/* --------------------------------------------------------- compartilhamento */
 
 async function startSharing() {
   try {
-    screenStream = await captureScreen({
-      preset: dom.preset.value,
-      resolution: dom.resolution.value,
-    });
+    screenStream = await captureScreen(currentChoices());
   } catch (error) {
     if (error instanceof CaptureCancelled) return;
 
@@ -175,6 +231,7 @@ async function startSharing() {
   dom.shareLabel.textContent = 'Parar transmissão';
 
   announceState();
+  updateHint();
 }
 
 async function stopSharing() {
@@ -192,6 +249,7 @@ async function stopSharing() {
   dom.shareLabel.textContent = 'Compartilhar tela';
 
   announceState();
+  updateHint();
 }
 
 async function toggleCamera() {
@@ -203,6 +261,7 @@ async function toggleCamera() {
     ui.removeCam(SELF);
     dom.camera.dataset.active = 'false';
     announceState();
+    updateHint();
     return;
   }
 
@@ -221,27 +280,19 @@ async function toggleCamera() {
   ui.ensureCam(SELF, nick, cameraStream, { self: true });
   dom.camera.dataset.active = 'true';
   announceState();
+  updateHint();
 }
 
-/** Trocar preset ou resolução no meio da transmissão não reabre o seletor. */
-async function retuneLiveStream() {
+/** Mexer nos controles no meio da transmissão não reabre o seletor do navegador. */
+async function applyChoices() {
+  rememberChoices();
+  updateHint();
+
   if (!screenStream) return;
 
-  const preset = PRESETS[dom.preset.value] ?? PRESETS[DEFAULT_PRESET];
-  const size = RESOLUTIONS[dom.resolution.value] ?? RESOLUTIONS[DEFAULT_RESOLUTION];
-  const [track] = screenStream.getVideoTracks();
-
-  if (track) {
-    track.contentHint = preset.contentHint;
-    try {
-      await track.applyConstraints({
-        width: { ideal: size.width },
-        height: { ideal: size.height },
-        frameRate: { ideal: preset.frameRate, max: preset.frameRate },
-      });
-    } catch {
-      ui.toast('A fonte não aceitou essa resolução. O bitrate foi ajustado assim mesmo.', 'warn');
-    }
+  const aceitou = await retuneScreen(screenStream, currentChoices());
+  if (!aceitou) {
+    ui.toast('A fonte não aceitou esse formato. O bitrate foi ajustado assim mesmo.', 'warn');
   }
 
   await mesh.setQuality(currentQuality());
@@ -403,10 +454,26 @@ async function boot() {
   updatePeerCount();
 }
 
+/* -------------------------------------------------------------- pré-voo e UI */
+
+buildControls();
+
+if (!canShareScreen()) {
+  ui.block(
+    'Navegador sem suporte',
+    'Este navegador não consegue compartilhar tela. Use Chrome ou Edge no computador.'
+  );
+  dom.share.disabled = true;
+} else if (!canCaptureSystemAudio()) {
+  ui.toast('Este navegador não captura o áudio do sistema. Use Chrome ou Edge para o som ir junto.', 'warn');
+}
+
 dom.share.addEventListener('click', () => (screenStream ? stopSharing() : startSharing()));
 dom.camera.addEventListener('click', toggleCamera);
-dom.preset.addEventListener('change', retuneLiveStream);
-dom.resolution.addEventListener('change', retuneLiveStream);
+
+for (const control of [dom.resolution, dom.framerate, dom.bitrate, dom.priority]) {
+  control.addEventListener('change', applyChoices);
+}
 
 dom.copyLink.addEventListener('click', async () => {
   try {
@@ -423,4 +490,8 @@ window.addEventListener('beforeunload', () => {
   signaling?.close();
 });
 
-if (roomId && nick && canShareScreen()) boot();
+if (!roomId || !nick) {
+  window.location.href = '/';
+} else if (canShareScreen()) {
+  boot();
+}

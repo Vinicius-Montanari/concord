@@ -20,7 +20,8 @@ senha única, hospedada no Easypanel a partir de um Dockerfile no GitHub.
 
 ### Dentro
 
-- Compartilhamento de tela até 1440p (QHD), com escolha de tela inteira ou app específico.
+- Compartilhamento de tela com resolução, quadros e bitrate livres, e escolha de tela inteira ou
+  app específico.
 - Áudio do sistema (som do app/jogo transmitido) junto com o vídeo.
 - Webcam.
 - Salas múltiplas definidas pela URL, efêmeras.
@@ -93,7 +94,7 @@ Cada módulo tem uma responsabilidade e uma fronteira clara.
 | `public/js/signaling.js` | Cliente WebSocket, reconexão com backoff, roteamento de mensagens | WebRTC, DOM |
 | `public/js/peer.js` | Uma conexão WebRTC com um parceiro, perfect negotiation | DOM, outros peers |
 | `public/js/mesh.js` | Cria e destrói peers conforme gente entra e sai, distribui trilhas locais | Detalhes de SDP, DOM |
-| `public/js/capture.js` | `getDisplayMedia`/`getUserMedia`, presets de qualidade, `contentHint` | Rede |
+| `public/js/capture.js` | `getDisplayMedia`/`getUserMedia`, opções de qualidade, `contentHint` | Rede |
 | `public/js/stats.js` | Lê `getStats()` e traduz para resolução, fps e bitrate | DOM |
 | `public/js/ui.js` | Grid de vídeos, controles, selo de estatísticas, mensagens de erro | WebRTC |
 
@@ -175,46 +176,48 @@ haver posição para associá-lo.
 
 ### Qualidade
 
-`getDisplayMedia` recebe a largura e a altura da resolução escolhida, `frameRate` conforme o preset, e áudio com
-cancelamento de eco, supressão de ruído e ganho automático desligados — os três degradam som de
-jogo ou música.
+Resolução, taxa de quadros e bitrate são controles independentes de quem transmite, **sem teto
+imposto pelo projeto**. A banda é dele; o Concord informa o custo estimado e sai da frente.
 
-Dois presets no botão de compartilhar:
+| Controle | Opções | Padrão |
+|---|---|---|
+| Resolução | Original, 4K, 1440p, 1080p, 720p, 480p | 1080p |
+| Quadros | 120, 60, 30, 24, 15 | 60 |
+| Bitrate | Auto, 2 a 80 Mb/s | 8 Mb/s |
+| Prioridade | Fluidez / Nitidez | Fluidez |
 
-| Preset | `contentHint` | fps | `degradationPreference` | Uso |
-|---|---|---|---|---|
-| Jogo/Vídeo | `motion` | 60 | `maintain-framerate` | Fluidez acima de nitidez |
-| Texto/Código | `detail` | 15 | `maintain-resolution` | Nitidez acima de fluidez |
+Prioridade continua separada da taxa de quadros porque decide outra coisa: o que sacrificar quando
+a rede não sustenta o pedido. *Fluidez* é `contentHint: motion` com `maintain-framerate`;
+*Nitidez* é `contentHint: detail` com `maintain-resolution`.
 
-Além disso:
+O bitrate vai para `sender.setParameters()` como `maxBitrate`. Em Auto o campo é removido e quem
+estima passa a ser o navegador — cômodo, mas costuma render imagem mais tímida do que a conexão
+aguentaria.
 
-- **Bitrate explícito** via `sender.setParameters()`: ~7 Mbps para 1440p, ~4 Mbps para 1080p. Sem
-  isso o Chrome se acanha e manda imagem borrada.
-- **VP9 preferido** por `setCodecPreferences` quando disponível, com queda para VP8 ou H264. VP9 é
-  sensivelmente melhor para conteúdo de tela na mesma banda.
+Áudio é capturado com cancelamento de eco, supressão de ruído e ganho automático desligados: os
+três degradam som de jogo ou música.
 
-Limite honesto: `getDisplayMedia` só reduz, nunca amplia. Compartilhar a janela de um app pequeno
-entrega o tamanho daquela janela.
+Dois limites que vêm do navegador, não do projeto: `getDisplayMedia` só reduz, nunca amplia — uma
+janela pequena entrega o tamanho dela — e o Chrome raramente passa de 60 fps na captura de tela.
+
+VP9 é preferido por `setCodecPreferences` no lado que oferta, com queda para VP8 ou H264. Rende
+sensivelmente mais que VP8 em conteúdo de tela na mesma banda.
 
 ### Custo de upload
 
-No mesh, quem transmite manda uma cópia separada para cada pessoa. O upload cresce com a resolução
-e com o tamanho da sala ao mesmo tempo (com a webcam ligada):
+No mesh, quem transmite manda uma cópia separada para cada pessoa. Com o bitrate escolhido `B` e
+`n` pessoas na sala, o upload é `B × (n-1)`, mais cerca de 1 Mb/s por webcam:
 
-| Resolução | 2 pessoas | 3 pessoas | 5 pessoas |
+| Bitrate escolhido | 2 pessoas | 3 pessoas | 5 pessoas |
 |---|---|---|---|
-| 1440p QHD | ~8 Mbps | ~16 Mbps | ~32 Mbps |
-| 1080p | ~5 Mbps | ~10 Mbps | ~20 Mbps |
-| 720p | ~3 Mbps | ~6 Mbps | ~12 Mbps |
+| 20 Mb/s | ~20 Mbps | ~40 Mbps | ~80 Mbps |
+| 8 Mb/s | ~8 Mbps | ~16 Mbps | ~32 Mbps |
+| 4 Mb/s | ~4 Mbps | ~8 Mbps | ~16 Mbps |
 
-Fibra brasileira comum aguenta 1080p; plano com 10 Mbps de upload não. QHD é o teto do projeto —
-acima disso o gargalo migra do codificador para o upload de quem transmite, e o mesh deixa de ser a
-arquitetura certa.
+O projeto **não** limita nem avisa com alarme: mostra a estimativa ao vivo na barra de controle,
+atualizada quando os controles mudam ou quando gente entra e sai, e o selo de cada tile mostra
+resolução, fps e bitrate reais lidos de `getStats()`. A decisão é de quem transmite.
 
-Mitigação: 1080p continua o padrão e QHD é opt-in; a sala compara o bitrate escolhido com o
-recomendado para o número de pessoas e avisa uma vez quando a conta não fecha; o seletor manual
-está sempre disponível; e o selo ao vivo mostra resolução, fps e bitrate reais lidos de
-`getStats()`.
 
 ---
 
@@ -289,7 +292,7 @@ transmissão, sair e voltar, sala cheia, recusa de permissão.
 
 ## Critérios de sucesso
 
-1. Duas pessoas em redes domésticas diferentes se veem em 1440p com o som do app transmitido.
+1. Duas pessoas em redes domésticas diferentes se veem em 1080p60 com o som do app transmitido.
 2. Escolher entre tela inteira e janela de app específico usa o seletor nativo do navegador.
 3. Começar e parar de transmitir responde na hora, sem congelar as outras conexões.
 4. Trocar a senha é editar um campo no Easypanel e reiniciar.

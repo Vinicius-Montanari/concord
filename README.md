@@ -1,6 +1,7 @@
 # Concord
 
-Compartilhamento de tela em até 1440p (QHD), no navegador, protegido por senha.
+Compartilhamento de tela no navegador, protegido por senha. Resolução, taxa de
+quadros e bitrate são escolha de quem transmite, sem teto imposto.
 Escolha entre transmitir a tela inteira ou a janela de um app específico, com o
 som do que está sendo transmitido junto.
 
@@ -14,7 +15,7 @@ grupo — a voz pode continuar lá, o Concord resolve tela e áudio do app.
 Servidor burro, navegador esperto. O container faz três coisas: serve os
 arquivos, valida a senha e repassa mensagens de sinalização. **Nenhum byte de
 vídeo passa por ele** — a tela vai direto de um navegador ao outro (mesh P2P).
-É isso que torna QHD viável num VPS modesto.
+É isso que torna alta resolução viável num VPS modesto.
 
 ```
 navegador ──sinalização (WebSocket)──> container ──> navegador
@@ -73,15 +74,33 @@ que nenhum, porque o navegador tenta o relay e falha calado.
 4. **Compartilhar tela** abre o seletor nativo do navegador: Tela inteira,
    Janela ou Aba.
 
-### Os dois presets
+### Os quatro controles
 
-| Preset | Prioriza | Quando usar |
+Nada aqui é clamped: o valor escolhido vai literalmente para o codificador.
+
+| Controle | Opções | Padrão |
 |---|---|---|
-| Jogo / Vídeo | Fluidez (60 fps, derruba resolução se faltar banda) | Jogo, filme, qualquer coisa em movimento |
-| Texto / Código | Nitidez (trava a resolução, derruba fps) | Ler código, planilha, documento |
+| Resolução | Original, 4K, 1440p, 1080p, 720p, 480p | 1080p |
+| Quadros | 120, 60, 30, 24, 15 fps | 60 fps |
+| Bitrate | Auto, de 2 a 80 Mb/s | 8 Mb/s |
+| Prioridade | Fluidez ou Nitidez | Fluidez |
 
-Trocar preset ou resolução no meio da transmissão **não** reabre o seletor: o
-ajuste é aplicado na trilha que já está no ar.
+**Prioridade** decide o que cai quando a rede não sustenta o que foi pedido:
+*Fluidez* segura os quadros e deixa a resolução encolher; *Nitidez* faz o
+contrário. É escolha separada dos fps — dá para querer 60 fps e ainda assim
+preferir que a nitidez caia por último.
+
+**Bitrate em Auto** entrega a decisão ao navegador. É cômodo, mas ele costuma
+ser conservador e mandar imagem mais borrada do que a sua conexão aguentaria.
+Um teto explícito quase sempre rende mais.
+
+Duas coisas que o navegador impõe e o Concord não controla: `getDisplayMedia`
+só reduz, nunca amplia (pedir 4K num monitor 1080p entrega 1080p), e o Chrome
+raramente passa de 60 fps na captura de tela, então 120 fps costuma virar 60.
+
+Mexer em qualquer controle no meio da transmissão **não** reabre o seletor: o
+ajuste é aplicado na trilha que já está no ar. As escolhas ficam salvas para a
+próxima sessão.
 
 ### O que esperar do áudio
 
@@ -96,19 +115,17 @@ No mesh, quem transmite manda **uma cópia separada para cada pessoa**. O upload
 necessário cresce com a resolução e com o tamanho da sala ao mesmo tempo
 (números com a webcam ligada):
 
-| Resolução | 2 pessoas | 3 pessoas | 5 pessoas |
+| Bitrate escolhido | 2 pessoas | 3 pessoas | 5 pessoas |
 |---|---|---|---|
-| 1440p QHD | ~8 Mbps | ~16 Mbps | ~32 Mbps |
-| 1080p | ~5 Mbps | ~10 Mbps | ~20 Mbps |
-| 720p | ~3 Mbps | ~6 Mbps | ~12 Mbps |
+| 20 Mb/s | ~20 Mbps | ~40 Mbps | ~80 Mbps |
+| 8 Mb/s | ~8 Mbps | ~16 Mbps | ~32 Mbps |
+| 4 Mb/s | ~4 Mbps | ~8 Mbps | ~16 Mbps |
 
-Por isso **1080p é o padrão e QHD é opt-in**: a dois funciona bem em fibra
-comum, mas numa sala cheia pede upload que poucos planos entregam. Quando a
-conta começa a ficar salgada, a sala avisa sozinha.
-
-O cabeçalho de cada tile mostra resolução, fps e bitrate reais — dá para
-decidir com dado em vez de palpite. E lembre: `getDisplayMedia` só reduz, nunca
-amplia. Pedir QHD num monitor 1080p entrega 1080p.
+Os padrões (1080p60 a 8 Mb/s) foram escolhidos para caber em fibra comum numa
+sala pequena, mas nada impede subir: a banda é sua. A barra de controle mostra
+a estimativa de upload ao vivo conforme você mexe nos seletores e conforme
+gente entra, e o cabeçalho de cada tile mostra resolução, fps e bitrate reais
+que estão saindo — dá para decidir com dado em vez de palpite.
 
 ---
 
@@ -147,7 +164,8 @@ vale rodar o checklist:
       única não aparece testando só um sentido.
 - [ ] Trocar de app no meio da transmissão não derruba a conexão.
 - [ ] Parar pela barra nativa do navegador atualiza o botão e some o tile.
-- [ ] Trocar 1440p → 720p no ar muda o bitrate no cabeçalho do tile.
+- [ ] Trocar resolução, fps ou bitrate no ar muda o cabeçalho do tile sem reabrir o seletor.
+- [ ] Bitrate em "Auto" continua transmitindo.
 - [ ] Câmera liga e desliga, e aparece na fita do canto.
 - [ ] Sair e voltar remonta tudo.
 - [ ] Com `MAX_PEERS_PER_ROOM=1`, a segunda pessoa vê "Sala cheia".
@@ -172,7 +190,7 @@ public/
     signaling.js cliente WebSocket com reconexão
     peer.js      uma conexão WebRTC (perfect negotiation)
     mesh.js      cria e destrói peers conforme a sala muda
-    capture.js   getDisplayMedia/getUserMedia e presets
+    capture.js   getDisplayMedia/getUserMedia e opções de qualidade
     stats.js     getStats() traduzido para o cabeçalho do tile
     ui.js        grid, fita de câmeras, avisos
     room.js      ponto de entrada da sala

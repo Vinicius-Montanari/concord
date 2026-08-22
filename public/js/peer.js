@@ -201,9 +201,16 @@ export function createPeer({ peerId, selfId, iceServers, sendSignal, onConnectio
       const parameters = sender.getParameters();
       if (!parameters.encodings || parameters.encodings.length === 0) return;
 
-      // Sem teto explícito o Chrome se acanha e manda imagem borrada. O
-      // `degradationPreference` diz o que sacrificar quando a banda aperta.
-      parameters.encodings[0].maxBitrate = maxBitrate;
+      // `null` é a escolha explícita de não impor teto: o navegador estima a
+      // banda sozinho — cômodo, mas costuma render imagem tímida. Com um teto,
+      // ele usa o que foi pedido.
+      if (maxBitrate === null || maxBitrate === undefined) {
+        delete parameters.encodings[0].maxBitrate;
+      } else {
+        parameters.encodings[0].maxBitrate = maxBitrate;
+      }
+
+      // Diz o que sacrificar quando a rede não sustenta o que foi pedido.
       parameters.degradationPreference = degradationPreference;
 
       await sender.setParameters(parameters);

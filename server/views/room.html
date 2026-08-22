@@ -50,20 +50,13 @@
             <span id="share-label">Compartilhar tela</span>
           </button>
 
-          <select class="field" id="preset" title="O que priorizar quando a banda apertar">
-            <option value="motion">Jogo / Vídeo</option>
-            <option value="detail">Texto / Código</option>
-          </select>
-
-          <select class="field" id="resolution" title="Resolução da transmissão">
-            <option value="1440p">1440p QHD</option>
-            <!-- 1080p continua o padrão: QHD é opt-in porque quase dobra o
-                 upload de quem transmite, e no mesh isso vira uma cópia por
-                 pessoa na sala. -->
-            <option value="1080p" selected>1080p</option>
-            <option value="720p">720p</option>
-            <option value="480p">480p</option>
-          </select>
+          <!-- Resolução, quadros e bitrate são escolhas independentes e sem
+               teto. As opções são preenchidas por room.js a partir de
+               capture.js, para não haver duas listas para manter. -->
+          <select class="field" id="resolution" title="Resolução da transmissão"></select>
+          <select class="field" id="framerate" title="Quadros por segundo"></select>
+          <select class="field" id="bitrate" title="Teto de bitrate do vídeo"></select>
+          <select class="field" id="priority" title="O que sacrificar se a rede não sustentar"></select>
         </div>
 
         <div class="controls__divider" aria-hidden="true"></div>

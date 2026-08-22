@@ -1,49 +1,54 @@
 /**
  * Captura de tela e de câmera.
  *
- * Não conhece rede: só produz MediaStream com as características certas. O
+ * Não conhece rede: só produz MediaStream com as características pedidas. O
  * seletor de "tela inteira / janela de app / aba" é nativo do navegador — não
  * construímos essa tela, o `getDisplayMedia` já a entrega.
+ *
+ * Resolução, taxa de quadros e bitrate são escolhas independentes de quem
+ * transmite, sem teto imposto aqui. A banda é dele; o projeto informa o custo
+ * e sai da frente.
  */
 
+export const RESOLUTIONS = {
+  original: { label: 'Original', width: null, height: null },
+  '2160p': { label: '4K', width: 3840, height: 2160 },
+  '1440p': { label: '1440p', width: 2560, height: 1440 },
+  '1080p': { label: '1080p', width: 1920, height: 1080 },
+  '720p': { label: '720p', width: 1280, height: 720 },
+  '480p': { label: '480p', width: 854, height: 480 },
+};
+
+export const FRAME_RATES = [120, 60, 30, 24, 15];
+
+/** `null` deixa o navegador decidir — cômodo, mas costuma render imagem tímida. */
+export const BITRATES = [null, 2, 4, 6, 8, 12, 16, 20, 30, 50, 80];
+
 /**
- * O preset decide o que o navegador sacrifica quando a banda aperta.
- * Fluidez e nitidez puxam para lados opostos; escolher errado é a diferença
- * entre um jogo travado e um texto ilegível.
+ * O que sacrificar quando a rede não sustenta o que foi pedido.
+ *
+ * Continua sendo uma escolha separada da taxa de quadros: dá para querer 60 fps
+ * e ainda assim preferir que a nitidez caia por último.
  */
-export const PRESETS = {
+export const PRIORITIES = {
   motion: {
-    label: 'Jogo / Vídeo',
+    label: 'Fluidez',
     contentHint: 'motion',
-    frameRate: 60,
     degradationPreference: 'maintain-framerate',
   },
   detail: {
-    label: 'Texto / Código',
+    label: 'Nitidez',
     contentHint: 'detail',
-    frameRate: 15,
     degradationPreference: 'maintain-resolution',
   },
 };
 
-/**
- * O teto é QHD. Acima disso o mesh deixa de fazer sentido: a 4K cada
- * transmissão passaria de 20 Mbps por espectador, e o gargalo migra do
- * codificador para o upload de quem transmite.
- *
- * Os bitrates seguem a razão de pixels, não uma escala linear — 1440p tem 1,78×
- * os pixels de 1080p, e conteúdo de tela comprime bem porque boa parte do
- * quadro é estática.
- */
-export const RESOLUTIONS = {
-  '1440p': { label: '1440p QHD', width: 2560, height: 1440, maxBitrate: 7_000_000 },
-  '1080p': { label: '1080p', width: 1920, height: 1080, maxBitrate: 4_000_000 },
-  '720p': { label: '720p', width: 1280, height: 720, maxBitrate: 2_000_000 },
-  '480p': { label: '480p', width: 854, height: 480, maxBitrate: 1_000_000 },
+export const DEFAULTS = {
+  resolution: '1080p',
+  frameRate: 60,
+  bitrateMbps: 8,
+  priority: 'motion',
 };
-
-export const DEFAULT_PRESET = 'motion';
-export const DEFAULT_RESOLUTION = '1080p';
 
 export function canShareScreen() {
   return typeof navigator.mediaDevices?.getDisplayMedia === 'function';
@@ -63,18 +68,31 @@ export function canCaptureSystemAudio() {
 
 export class CaptureCancelled extends Error {}
 
-export async function captureScreen({ preset = DEFAULT_PRESET, resolution = DEFAULT_RESOLUTION } = {}) {
-  const profile = PRESETS[preset] ?? PRESETS[DEFAULT_PRESET];
-  const size = RESOLUTIONS[resolution] ?? RESOLUTIONS[DEFAULT_RESOLUTION];
+/** Monta as restrições de vídeo. "Original" não pede tamanho nenhum. */
+function videoConstraints(resolutionKey, frameRate) {
+  const size = RESOLUTIONS[resolutionKey] ?? RESOLUTIONS[DEFAULTS.resolution];
+
+  const constraints = { frameRate: { ideal: frameRate, max: frameRate } };
+
+  if (size.width && size.height) {
+    constraints.width = { ideal: size.width };
+    constraints.height = { ideal: size.height };
+  }
+
+  return constraints;
+}
+
+export async function captureScreen({
+  resolution = DEFAULTS.resolution,
+  frameRate = DEFAULTS.frameRate,
+  priority = DEFAULTS.priority,
+} = {}) {
+  const profile = PRIORITIES[priority] ?? PRIORITIES[DEFAULTS.priority];
 
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        width: { ideal: size.width },
-        height: { ideal: size.height },
-        frameRate: { ideal: profile.frameRate, max: profile.frameRate },
-      },
+      video: videoConstraints(resolution, frameRate),
       // Os três processamentos de voz destroem som de jogo e de música.
       audio: {
         echoCancellation: false,
@@ -95,6 +113,27 @@ export async function captureScreen({ preset = DEFAULT_PRESET, resolution = DEFA
   if (video) video.contentHint = profile.contentHint;
 
   return stream;
+}
+
+/**
+ * Reaplica resolução, taxa de quadros e prioridade na trilha que já está no ar.
+ *
+ * Evita reabrir o seletor do navegador no meio da transmissão, que faria a
+ * pessoa escolher a janela de novo a cada ajuste.
+ */
+export async function retuneScreen(stream, { resolution, frameRate, priority }) {
+  const [track] = stream?.getVideoTracks() ?? [];
+  if (!track) return true;
+
+  const profile = PRIORITIES[priority] ?? PRIORITIES[DEFAULTS.priority];
+  track.contentHint = profile.contentHint;
+
+  try {
+    await track.applyConstraints(videoConstraints(resolution, frameRate));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function captureCamera() {
@@ -119,15 +158,17 @@ export function onStreamEnded(stream, callback) {
   if (video) video.addEventListener('ended', callback, { once: true });
 }
 
+export function formatBitrate(mbps) {
+  return mbps === null ? 'Auto' : `${mbps} Mb/s`;
+}
+
 /**
- * Quanto mais gente na sala, mais cópias quem transmite precisa subir. QHD só
- * se sustenta a dois; de três em diante 1080p é o teto confortável, e acima de
- * quatro vale cair para 720p.
+ * Estimativa de upload no mesh: uma cópia da tela por pessoa, mais a webcam.
  *
- * É sugestão, não trava: quem tem upload sobrando escolhe o que quiser.
+ * É informação, não trava. Com bitrate automático não há número a mostrar,
+ * porque quem decide é o navegador.
  */
-export function suggestedResolution(peerCount) {
-  if (peerCount > 4) return '720p';
-  if (peerCount >= 3) return '1080p';
-  return '1440p';
+export function estimatedUploadMbps({ bitrateMbps, peers, camera }) {
+  if (bitrateMbps === null || peers < 1) return null;
+  return Math.round((bitrateMbps + (camera ? 1 : 0)) * peers);
 }
