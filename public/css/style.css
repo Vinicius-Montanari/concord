@@ -812,6 +812,73 @@ select.field {
   color: var(--amber);
 }
 
+/* Grade de programas abertos — só existe dentro do Concord Desktop, onde dá
+   para listar janelas de verdade em vez de tipos de fonte. */
+.apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.app {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  background: var(--ink-200);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: left;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.app:hover,
+.app:focus-visible {
+  background: var(--ink-300);
+  border-color: var(--amber-deep);
+}
+
+.app__thumb {
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 1px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.app__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.app__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* Monitores primeiro e marcados, porque a lista de janelas pode ser longa. */
+.app[data-kind='screen'] {
+  border-color: var(--line-hot);
+}
+
 .picker__audio {
   display: grid;
   gap: 6px;
