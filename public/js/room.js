@@ -9,6 +9,7 @@ import { createSignaling } from './signaling.js';
 import { createMesh } from './mesh.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
+import { isDesktop, listApps, selectApp } from './native.js';
 import {
   BITRATES,
   CaptureCancelled,
@@ -328,7 +329,7 @@ async function applyChoices() {
  * o áudio — a diferença entre transmitir só o jogo e transmitir a conversa do
  * Discord junto.
  */
-function buildPicker() {
+function buildSurfacePicker() {
   dom.pickerOptions.replaceChildren();
 
   for (const [key, surface] of Object.entries(SURFACES)) {
@@ -360,6 +361,80 @@ function buildPicker() {
   }
 }
 
+/**
+ * No app desktop a lista é de programas de verdade, com miniatura ao vivo.
+ *
+ * Clicar num cartão fixa a fonte no processo principal, então a captura que
+ * vem em seguida já sai direto naquela janela — sem o seletor do navegador.
+ */
+async function buildAppPicker() {
+  dom.pickerOptions.replaceChildren();
+
+  const loading = document.createElement('p');
+  loading.className = 'picker__note';
+  loading.textContent = 'Procurando programas abertos…';
+  dom.pickerOptions.append(loading);
+
+  const apps = await listApps();
+
+  const grid = document.createElement('div');
+  grid.className = 'apps';
+
+  if (apps.length === 0) {
+    loading.textContent = 'Nenhum programa encontrado.';
+    return;
+  }
+
+  for (const app of apps) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'app';
+    card.dataset.kind = app.kind;
+
+    const thumb = document.createElement('div');
+    thumb.className = 'app__thumb';
+    if (app.thumbnail) {
+      const image = document.createElement('img');
+      image.src = app.thumbnail;
+      image.alt = '';
+      thumb.append(image);
+    }
+
+    const name = document.createElement('span');
+    name.className = 'app__name';
+
+    if (app.icon) {
+      const icon = document.createElement('img');
+      icon.className = 'app__icon';
+      icon.src = app.icon;
+      icon.alt = '';
+      name.append(icon);
+    }
+    name.append(document.createTextNode(app.name));
+
+    card.append(thumb, name);
+    card.addEventListener('click', async () => {
+      const fixou = await selectApp(app.id);
+      if (!fixou) {
+        ui.toast('Esse programa não está mais aberto.', 'warn');
+        buildAppPicker();
+        return;
+      }
+      closePicker();
+      startSharing(null);
+    });
+
+    grid.append(card);
+  }
+
+  dom.pickerOptions.replaceChildren(grid);
+}
+
+function buildPicker() {
+  if (isDesktop()) return buildAppPicker();
+  return buildSurfacePicker();
+}
+
 /** Rótulos de dispositivo exigem permissão de microfone; só pedimos ao abrir. */
 async function buildAudioSources() {
   const { devices, named } = await listAudioInputs();
@@ -387,8 +462,9 @@ function openPicker() {
   ].join(' · ');
 
   dom.picker.hidden = false;
+  buildPicker();
   buildAudioSources();
-  dom.pickerOptions.querySelector('.source')?.focus();
+  dom.pickerOptions.querySelector('.source, .app')?.focus();
 }
 
 function closePicker() {
@@ -566,7 +642,7 @@ if (!canShareScreen()) {
   ui.toast('Este navegador não captura o áudio do sistema. Use Chrome ou Edge para o som ir junto.', 'warn');
 }
 
-buildPicker();
+if (!isDesktop()) buildPicker();
 
 dom.share.addEventListener('click', () => (screenStream ? stopSharing() : openPicker()));
 dom.pickerCancel.addEventListener('click', closePicker);

@@ -144,6 +144,20 @@ que estão saindo — dá para decidir com dado em vez de palpite.
 
 ---
 
+## App desktop (opcional)
+
+Existe uma casca nativa em [`desktop/`](desktop/) para quem quer **escolher o
+programa numa lista do Concord** em vez do seletor do navegador. Ela não
+empacota o frontend: abre este mesmo site numa janela nativa e injeta uma ponte
+com o que a página não alcança.
+
+Só quem transmite precisa dela. Quem assiste continua no site, na mesma sala.
+
+O áudio por programa — o que o Discord faz e o motivo de o app existir — é a
+próxima fase; hoje o app ainda usa o som do sistema.
+
+---
+
 ## Desenvolvimento local
 
 ```bash
@@ -207,6 +221,8 @@ public/
     mesh.js      cria e destrói peers conforme a sala muda
     capture.js   getDisplayMedia/getUserMedia e opções de qualidade
     stats.js     getStats() traduzido para o cabeçalho do tile
+    native.js    ponte com o app desktop, quando existe
     ui.js        grid, fita de câmeras, avisos
     room.js      ponto de entrada da sala
+desktop/       casca Electron: seletor próprio de programas
 ```
