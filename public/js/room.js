@@ -9,7 +9,7 @@ import { createSignaling } from './signaling.js';
 import { createMesh } from './mesh.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
-import { isDesktop, listApps, selectApp } from './native.js';
+import { createAppAudioTrack, isDesktop, listApps, selectApp, stopAppAudio } from './native.js';
 import {
   BITRATES,
   CaptureCancelled,
@@ -210,7 +210,7 @@ function applyPeerState(peerId) {
 
 /* --------------------------------------------------------- compartilhamento */
 
-async function startSharing(surface) {
+async function startSharing(surface, nativo = null) {
   try {
     screenStream = await captureScreen({ ...currentChoices(), surface });
   } catch (error) {
@@ -220,9 +220,25 @@ async function startSharing(surface) {
     return;
   }
 
-  // Com um dispositivo escolhido, ele substitui o áudio da captura de tela —
-  // é o caminho para transmitir só o som do jogo, sem a voz do Discord.
-  const deviceId = dom.audioSource.value;
+  // No app desktop o áudio do processo escolhido chega por fora, como PCM
+  // cru, e substitui o som da captura. É o que mantém a voz do Discord fora da
+  // transmissão sem depender de cabo virtual nenhum.
+  if (nativo?.audio === 'processo') {
+    const track = await createAppAudioTrack();
+    if (track) {
+      swapAudioTrack(screenStream, track);
+      ui.toast('Áudio isolado deste programa — a voz do Discord não entra.', 'info');
+    }
+  } else if (nativo) {
+    ui.toast(
+      `Sem áudio isolado (${nativo.motivo ?? 'motivo desconhecido'}). Vai o som do sistema.`,
+      'warn'
+    );
+  }
+
+  // Fora do app desktop, um dispositivo escolhido à mão substitui o áudio da
+  // captura — o caminho do cabo de áudio virtual.
+  const deviceId = nativo?.audio === 'processo' ? '' : dom.audioSource.value;
   if (deviceId) {
     try {
       const audio = await captureAudioInput(deviceId);
@@ -263,6 +279,7 @@ async function stopSharing() {
   stopStream(screenStream);
   screenStream = null;
 
+  await stopAppAudio();
   await mesh.setScreen(null);
   ui.removeTile(SELF);
 
@@ -414,14 +431,14 @@ async function buildAppPicker() {
 
     card.append(thumb, name);
     card.addEventListener('click', async () => {
-      const fixou = await selectApp(app.id);
-      if (!fixou) {
+      const escolha = await selectApp(app.id);
+      if (!escolha.ok) {
         ui.toast('Esse programa não está mais aberto.', 'warn');
         buildAppPicker();
         return;
       }
       closePicker();
-      startSharing(null);
+      startSharing(null, escolha);
     });
 
     grid.append(card);

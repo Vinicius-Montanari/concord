@@ -153,8 +153,9 @@ com o que a página não alcança.
 
 Só quem transmite precisa dela. Quem assiste continua no site, na mesma sala.
 
-O áudio por programa — o que o Discord faz e o motivo de o app existir — é a
-próxima fase; hoje o app ainda usa o som do sistema.
+No app, o áudio transmitido é **só o do programa escolhido** — a voz do Discord
+não entra junto. Isso usa a mesma API do Windows que o Discord usa, e é a razão
+de o app existir: nenhuma página consegue fazer isso.
 
 ---
 
@@ -222,6 +223,7 @@ public/
     capture.js   getDisplayMedia/getUserMedia e opções de qualidade
     stats.js     getStats() traduzido para o cabeçalho do tile
     native.js    ponte com o app desktop, quando existe
+    pcm-player.worklet.js  PCM do capturador nativo vira trilha de áudio
     ui.js        grid, fita de câmeras, avisos
     room.js      ponto de entrada da sala
 desktop/       casca Electron: seletor próprio de programas

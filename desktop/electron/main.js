@@ -9,6 +9,7 @@
 
 const { app, BrowserWindow, desktopCapturer, ipcMain, shell, session } = require('electron');
 const path = require('node:path');
+const { createAudioCapture } = require('./audio.js');
 
 const SITE = process.env.CONCORD_URL ?? 'https://concord.framelink.com.br';
 const ORIGIN = new URL(SITE).origin;
@@ -22,6 +23,22 @@ const ORIGIN = new URL(SITE).origin;
  */
 let pendingSource = null;
 let mainWindow = null;
+
+/**
+ * Se o áudio da transmissão vem do processo escolhido ou da mistura do sistema.
+ *
+ * A distinção é o motivo de este app existir: com áudio por processo a voz do
+ * Discord não entra na transmissão; com o do sistema, entra.
+ */
+let audioMode = 'sistema';
+
+const audioCapture = createAudioCapture({
+  onChunk: (chunk) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('concord:audio-chunk', chunk);
+    }
+  },
+});
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -79,8 +96,13 @@ function registerCapture() {
       const source = pendingSource;
       pendingSource = null;
 
-      // `loopback` manda o Electron incluir o áudio do sistema. O áudio por
-      // processo entra na fase 2, por um módulo nativo.
+      // Com o capturador nativo rodando, o áudio já vem por fora e pedir o do
+      // sistema aqui só traria a voz do Discord de volta.
+      if (audioMode === 'processo') {
+        callback({ video: source });
+        return;
+      }
+
       callback({ video: source, audio: 'loopback' });
     },
     { useSystemPicker: false }
@@ -116,9 +138,22 @@ function registerCapture() {
     });
 
     const source = sources.find((candidate) => candidate.id === sourceId);
-    if (!source) return false;
+    if (!source) return { ok: false, audio: 'nenhum' };
 
     pendingSource = source;
+
+    // Tentar o áudio por processo antes de a página pedir o vídeo: o resultado
+    // decide o que responder no handler de captura, e a interface precisa saber
+    // qual dos dois sons ela vai transmitir.
+    const audio = await audioCapture.start(sourceId);
+    audioMode = audio.ok ? 'processo' : 'sistema';
+
+    return { ok: true, audio: audioMode, motivo: audio.ok ? null : audio.motivo };
+  });
+
+  ipcMain.handle('concord:stop-audio', () => {
+    audioCapture.stop();
+    audioMode = 'sistema';
     return true;
   });
 }
@@ -132,6 +167,9 @@ app.whenReady().then(() => {
   });
 });
 
+app.on('before-quit', () => audioCapture.stop());
+
 app.on('window-all-closed', () => {
+  audioCapture.stop();
   if (process.platform !== 'darwin') app.quit();
 });
