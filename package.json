@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "vendor:mediasoup": "node tools/vendor-mediasoup.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

@@ -1,12 +1,12 @@
 /**
- * Ponto de entrada da sala: liga sinalização, mesh, captura e interface.
+ * Ponto de entrada da sala: liga sinalização, sfu, captura e interface.
  *
  * Toda a lógica de verdade mora nos módulos; aqui só se decide quem chama
  * quem e em que ordem.
  */
 
 import { createSignaling } from './signaling.js';
-import { createMesh } from './mesh.js';
+import { createSfuClient } from './sfu.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
 import { createAppAudioTrack, isDesktop, listApps, selectApp, stopAppAudio } from './native.js';
@@ -69,12 +69,15 @@ const roomId = decodeURIComponent(window.location.pathname.split('/')[2] ?? '');
 const nick = (localStorage.getItem('concord:nick') ?? '').trim();
 
 const nicks = new Map();
-// Um `peer-state` pode chegar antes de `mesh.add` terminar. Guardar o último
-// estado conhecido evita que quem já estava transmitindo apareça vazio.
+// O estado de cada pessoa chega por mensagem própria, e pode chegar antes da
+// trilha correspondente. Guardá-lo evita que quem já transmitia apareça vazio.
 const states = new Map();
 const meter = createRateMeter();
 
-let mesh = null;
+let sfu = null;
+// Quantas outras pessoas estão na sala. Vem da presença anunciada pelo
+// servidor, e não de conexões abertas: agora há uma só, com o SFU.
+let peerCount = 0;
 let signaling = null;
 let selfId = null;
 let screenStream = null;
@@ -165,7 +168,7 @@ function currentQuality() {
 
 /** Custo estimado de upload. Informação, não trava. */
 function updateHint() {
-  const peers = mesh?.size ?? 0;
+  const peers = sfu?.size ?? 0;
 
   if (peers === 0) {
     dom.hint.textContent = '';
@@ -185,7 +188,7 @@ function updateHint() {
 /* ------------------------------------------------------------------ estado */
 
 function updatePeerCount() {
-  const total = (mesh?.size ?? 0) + 1;
+  const total = peerCount + 1;
   dom.peerCount.textContent = total === 1 ? 'só você' : `${total} na sala`;
   updateHint();
 }
@@ -195,16 +198,15 @@ function announceState() {
 }
 
 function applyPeerState(peerId) {
-  const peer = mesh?.get(peerId);
-  if (!peer) return;
-
   const { sharing, cam } = states.get(peerId) ?? { sharing: false, cam: false };
   const name = nicks.get(peerId) ?? 'Convidado';
+  const streams = sfu?.streamsOf(peerId);
+  if (!streams) return;
 
-  if (sharing) ui.ensureTile(peerId, name, peer.screenStream);
+  if (sharing) ui.ensureTile(peerId, name, streams.screen);
   else ui.removeTile(peerId);
 
-  if (cam) ui.ensureCam(peerId, name, peer.camStream);
+  if (cam) ui.ensureCam(peerId, name, streams.camera);
   else ui.removeCam(peerId);
 }
 
@@ -259,8 +261,7 @@ async function startSharing(surface, nativo = null) {
   // A barra nativa de "parar compartilhamento" também encerra por aqui.
   onStreamEnded(screenStream, () => stopSharing());
 
-  await mesh.setScreen(screenStream);
-  await mesh.setQuality(currentQuality());
+  await sfu.setScreen(screenStream, currentQuality());
 
   ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
 
@@ -280,7 +281,7 @@ async function stopSharing() {
   screenStream = null;
 
   await stopAppAudio();
-  await mesh.setScreen(null);
+  await sfu.setScreen(null);
   ui.removeTile(SELF);
 
   dom.share.dataset.active = 'false';
@@ -297,7 +298,7 @@ async function toggleCamera() {
     stopStream(cameraStream);
     cameraStream = null;
 
-    await mesh.setCamera(null);
+    await sfu.setCamera(null);
     ui.removeCam(SELF);
     dom.camera.dataset.active = 'false';
     announceState();
@@ -316,7 +317,7 @@ async function toggleCamera() {
     return;
   }
 
-  await mesh.setCamera(cameraStream);
+  await sfu.setCamera(cameraStream);
   ui.ensureCam(SELF, nick, cameraStream, { self: true });
   dom.camera.dataset.active = 'true';
   announceState();
@@ -335,7 +336,7 @@ async function applyChoices() {
     ui.toast('A fonte não aceitou esse formato. O bitrate foi ajustado assim mesmo.', 'warn');
   }
 
-  await mesh.setQuality(currentQuality());
+  await sfu.applyQuality(currentQuality());
 }
 
 /* -------------------------------------------------- tela de transmissão */
@@ -495,12 +496,19 @@ function handleMessage(message) {
   switch (message.t) {
     case 'welcome': {
       selfId = message.selfId;
-      mesh.setSelfId(selfId);
+      peerCount = message.peers.length;
 
       for (const peer of message.peers) {
         nicks.set(peer.id, peer.nick);
         states.set(peer.id, { sharing: peer.sharing, cam: peer.cam });
-        mesh.add(peer.id, peer.nick).then(() => applyPeerState(peer.id));
+
+        // Quem chega precisa pedir o que já está no ar; sem isto só veria
+        // quem começasse a transmitir depois.
+        for (const producer of peer.producers) {
+          consumir(peer.id, producer.id);
+        }
+
+        applyPeerState(peer.id);
       }
 
       updatePeerCount();
@@ -509,28 +517,34 @@ function handleMessage(message) {
 
     case 'peer-join': {
       nicks.set(message.id, message.nick);
-      mesh.add(message.id, message.nick).then(() => {
-        applyPeerState(message.id);
-        updatePeerCount();
-      });
+      states.set(message.id, { sharing: message.sharing, cam: message.cam });
+      peerCount += 1;
+      applyPeerState(message.id);
+      updatePeerCount();
       ui.toast(`${message.nick} entrou.`, 'info');
       break;
     }
 
     case 'peer-leave': {
       const name = nicks.get(message.id);
-      mesh.remove(message.id);
+      sfu.dropPeer(message.id);
       ui.removeTile(message.id);
       ui.removeCam(message.id);
       nicks.delete(message.id);
       states.delete(message.id);
+      peerCount = Math.max(0, peerCount - 1);
       updatePeerCount();
       if (name) ui.toast(`${name} saiu.`, 'info');
       break;
     }
 
-    case 'signal':
-      mesh.handleSignal(message.from, message.data);
+    case 'new-producer':
+      consumir(message.peerId, message.id);
+      break;
+
+    case 'producer-closed':
+      sfu.dropProducer(message.peerId, message.id);
+      applyPeerState(message.peerId);
       break;
 
     case 'peer-state':
@@ -545,6 +559,22 @@ function handleMessage(message) {
     default:
       break;
   }
+}
+
+/** Pede uma trilha ao servidor e pendura o resultado na interface. */
+function consumir(peerId, producerId) {
+  sfu
+    .consume({ producerId })
+    .then((slot) => {
+      // Quando alguém disser "não tem som", o console diz se a trilha sequer
+      // chegou a ser pedida. É a janela para a mídia depois do deploy.
+      console.info(`[concord] recebendo ${slot} de ${nicks.get(peerId) ?? peerId}`);
+      applyPeerState(peerId);
+    })
+    .catch((error) => {
+      console.error('[concord] não foi possível receber uma trilha', error);
+      ui.toast(`Não foi possível receber a transmissão: ${error.message}`, 'error');
+    });
 }
 
 function handleStatus(status, detail) {
@@ -565,15 +595,16 @@ function handleStatus(status, detail) {
     case 'offline': {
       dom.connStatus.textContent = 'desconectado';
 
-      // Os ids do servidor não sobrevivem à queda: o mesh inteiro é remontado
-      // no 'online' seguinte.
-      for (const peer of mesh.list()) {
-        ui.removeTile(peer.peerId);
-        ui.removeCam(peer.peerId);
+      // Os ids do servidor não sobrevivem à queda, e os transportes morrem
+      // com ela: tudo é remontado do zero no 'online' seguinte.
+      for (const peerId of nicks.keys()) {
+        ui.removeTile(peerId);
+        ui.removeCam(peerId);
       }
-      mesh.reset();
+      sfu?.close();
       nicks.clear();
       states.clear();
+      peerCount = 0;
       updatePeerCount();
       break;
     }
@@ -593,20 +624,17 @@ function handleStatus(status, detail) {
 /* ------------------------------------------------------------- estatísticas */
 
 async function sampleStats() {
-  if (!mesh) return;
+  if (!sfu) return;
 
-  const peers = mesh.list();
-
-  if (screenStream && peers.length > 0) {
-    const sample = meter(await peers[0].outboundStats(), 'out');
-    ui.setTileStats(SELF, formatStats(sample));
+  if (screenStream) {
+    ui.setTileStats(SELF, formatStats(meter(await sfu.outboundStats(), 'out')));
   }
 
   await Promise.all(
-    peers.map(async (peer) => {
-      if (!ui.hasTile(peer.peerId)) return;
-      const sample = meter(await peer.inboundStats(), `in:${peer.peerId}`);
-      ui.setTileStats(peer.peerId, formatStats(sample));
+    [...nicks.keys()].map(async (peerId) => {
+      if (!ui.hasTile(peerId)) return;
+      const sample = meter(await sfu.inboundStats(peerId), `in:${peerId}`);
+      ui.setTileStats(peerId, formatStats(sample));
     })
   );
 }
@@ -614,32 +642,36 @@ async function sampleStats() {
 /* ------------------------------------------------------------------ arranque */
 
 async function boot() {
-  let ice;
+  // A sessão ainda é conferida aqui: se o cookie expirou, é melhor voltar ao
+  // início do que abrir uma sala que não vai conectar.
   try {
-    const response = await fetch('/api/ice');
-    if (!response.ok) throw new Error('sessão expirada');
-    ice = await response.json();
+    const response = await fetch('/api/session');
+    const { authenticated } = await response.json();
+    if (!authenticated) throw new Error('sessão expirada');
   } catch {
     window.location.href = '/';
     return;
   }
 
-  mesh = createMesh({
-    iceServers: ice.iceServers,
-    send: (message) => signaling?.send(message),
-    onPeerRemoved: () => updatePeerCount(),
-    onConnectionState: (peerId, state) => {
-      // Quando alguém reclamar que "não aparece nada", o console conta em que
-      // ponto a conexão parou. É a única janela para o P2P depois do deploy.
-      console.info(`[concord] ${nicks.get(peerId) ?? peerId}: ${state}`);
+  signaling = createSignaling({ onMessage: handleMessage, onStatus: handleStatus });
+
+  sfu = createSfuClient({
+    request: (message) => signaling.request(message),
+    onState: (direction, state) => {
+      // Quando alguém disser que "não aparece nada", o console conta em que
+      // ponto o transporte parou. É a janela para a mídia depois do deploy.
+      console.info(`[concord] transporte de ${direction}: ${state}`);
 
       if (state === 'failed') {
-        ui.toast(`Conexão com ${nicks.get(peerId) ?? 'alguém'} caiu. Tentando de novo…`, 'warn');
+        ui.toast(
+          direction === 'send'
+            ? 'A transmissão não conseguiu alcançar o servidor.'
+            : 'Não foi possível receber a transmissão do servidor.',
+          'error'
+        );
       }
     },
   });
-
-  signaling = createSignaling({ onMessage: handleMessage, onStatus: handleStatus });
 
   window.setInterval(sampleStats, STATS_INTERVAL_MS);
   updatePeerCount();

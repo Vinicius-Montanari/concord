@@ -12,15 +12,20 @@ grupo — a voz pode continuar lá, o Concord resolve tela e áudio do app.
 
 ## Como funciona
 
-Servidor burro, navegador esperto. O container faz três coisas: serve os
-arquivos, valida a senha e repassa mensagens de sinalização. **Nenhum byte de
-vídeo passa por ele** — a tela vai direto de um navegador ao outro (mesh P2P).
-É isso que torna alta resolução viável num VPS modesto.
+Quem transmite envia **uma** cópia para o servidor, que a repassa para todo
+mundo (SFU). Uma codificação e um upload, independentemente de quantas pessoas
+estejam assistindo.
 
 ```
-navegador ──sinalização (WebSocket)──> container ──> navegador
-    └────────────── vídeo e áudio (P2P) ─────────────┘
+              ┌──> navegador
+navegador ──> servidor ──> navegador
+   (1 cópia)  └──> navegador
 ```
+
+Antes o vídeo ia direto de um navegador ao outro (mesh), e o custo explodia:
+com cinco pessoas, quem transmitia rodava **quatro codificações simultâneas** e
+subia quatro cópias. O resultado era 1440p60 virando 15 fps. A troca move esse
+custo para a banda do servidor, onde ele cresce devagar.
 
 O desenho completo, com as decisões e os limites conhecidos, está em
 [`docs/superpowers/specs/2026-08-21-concord-screen-sharing-design.md`](docs/superpowers/specs/2026-08-21-concord-screen-sharing-design.md).
@@ -40,8 +45,8 @@ O desenho completo, com as decisões e os limites conhecidos, está em
    | `PORT` | não | `3000` | Porta interna do container |
    | `MAX_PEERS_PER_ROOM` | não | `5` | Teto de pessoas por sala |
    | `SESSION_TTL_DAYS` | não | `7` | Quanto tempo o login dura |
-   | `STUN_URLS` | não | STUN do Google | Descoberta de IP público |
-   | `TURN_URL` / `TURN_USERNAME` / `TURN_CREDENTIAL` | não | vazio | Relay, só se precisar |
+   | `ANNOUNCED_IP` | **sim** | — | IP público do VPS, para onde a mídia trafega |
+   | `MEDIA_PORT` | não | `44444` | Porta única de mídia |
 
    Gere o segredo com:
 
@@ -53,16 +58,24 @@ O desenho completo, com as decisões e os limites conhecidos, está em
    `getDisplayMedia` não existe fora de contexto seguro, então **sem HTTPS nada
    funciona**.
 4. Expor a porta `3000` e apontar o domínio.
+5. **Publicar a porta de mídia como UDP.** Na seção **Ports** do serviço — que é
+   diferente de *Domains* — publique `44444` como **UDP**. Sem isso a sala abre
+   normalmente e nenhum vídeo aparece, que é o modo mais confuso de falhar.
 
 O `git push` seguinte já dispara o rebuild.
 
-### Se alguém não conseguir conectar
+### A sala abre e nenhum vídeo aparece
 
-STUN sozinho resolve a esmagadora maioria das redes domésticas. Quem estiver em
-rede corporativa, 4G ou atrás de NAT simétrico pode não fechar a conexão. Nesse
-caso, contrate um TURN (Metered, Twilio, Cloudflare) e preencha as três
-variáveis `TURN_*` no Easypanel. **As três juntas** — TURN pela metade é pior
-que nenhum, porque o navegador tenta o relay e falha calado.
+São sempre as mesmas duas causas, nesta ordem:
+
+1. **`ANNOUNCED_IP` errada ou ausente.** O servidor anuncia o IP interno do
+   container, que ninguém de fora alcança. O log do boot mostra o que ele está
+   anunciando — confira contra o IP público do VPS.
+2. **A porta de mídia não está publicada como UDP.** Confira a seção *Ports*.
+
+O console do navegador (F12) diz em qual dos dois você está: se o transporte
+fica em `connecting` e nunca chega a `connected`, a mídia não encontra o
+servidor.
 
 ---
 
@@ -126,21 +139,15 @@ captura.
 
 ### Sobre resolução e quantidade de gente
 
-No mesh, quem transmite manda **uma cópia separada para cada pessoa**. O upload
-necessário cresce com a resolução e com o tamanho da sala ao mesmo tempo
-(números com a webcam ligada):
+Com o SFU, o upload de quem transmite é **o bitrate escolhido, e ponto** — não
+importa se há duas ou dez pessoas assistindo. Quem paga a multiplicação é o
+servidor: com 5 pessoas a 12 Mb/s, são ~48 Mb/s de saída do VPS, algo como
+20 GB por hora de sessão.
 
-| Bitrate escolhido | 2 pessoas | 3 pessoas | 5 pessoas |
-|---|---|---|---|
-| 20 Mb/s | ~20 Mbps | ~40 Mbps | ~80 Mbps |
-| 8 Mb/s | ~8 Mbps | ~16 Mbps | ~32 Mbps |
-| 4 Mb/s | ~4 Mbps | ~8 Mbps | ~16 Mbps |
-
-Os padrões (1080p60 a 8 Mb/s) foram escolhidos para caber em fibra comum numa
-sala pequena, mas nada impede subir: a banda é sua. A barra de controle mostra
-a estimativa de upload ao vivo conforme você mexe nos seletores e conforme
-gente entra, e o cabeçalho de cada tile mostra resolução, fps e bitrate reais
-que estão saindo — dá para decidir com dado em vez de palpite.
+O que limita a qualidade agora é só a máquina de quem transmite e o upload
+dela. O cabeçalho de cada tile mostra resolução, fps e bitrate reais, e diz
+**travado pela CPU** ou **travado pela rede** quando o navegador precisa
+degradar — a resposta direta para "pedi 1440p60 e recebi menos".
 
 ---
 
@@ -178,17 +185,26 @@ npm run dev
 npm test
 ```
 
-47 testes cobrindo configuração, sessão, rate limit, salas e o handshake do
-WebSocket. Rodam sem navegador.
+60 testes cobrindo configuração, sessão, rate limit, salas, o handshake do
+WebSocket e o worker de mídia de verdade. Rodam sem navegador.
+
+Quando subir a versão do mediasoup-client, reempacote o bundle do navegador:
+
+```bash
+npm run vendor:mediasoup
+```
+
+O resultado é versionado, e por isso o deploy continua sem passo de build.
 
 ### O que os testes não cobrem
 
-A parte WebRTC. Testar mesh de verdade exigiria Playwright com dispositivos
-falsos e várias instâncias de navegador — infra desproporcional a este porte.
-Antes de subir uma mudança que mexa em `peer.js`, `mesh.js` ou `capture.js`,
-vale rodar o checklist:
+A parte de navegador. Exercitá-la de verdade exigiria Playwright com
+dispositivos falsos e várias instâncias — infra desproporcional a este porte.
+Antes de subir uma mudança que mexa em `sfu.js` ou `capture.js`, vale rodar o
+checklist:
 
 - [ ] Duas janelas na mesma sala se enxergam e o contador mostra 2.
+- [ ] **Cinco pessoas assistindo 1440p60 sem o fps cair** — o caso que motivou o SFU.
 - [ ] Compartilhar tela aparece na outra janela em poucos segundos.
 - [ ] **As duas janelas transmitindo ao mesmo tempo, cada uma vendo a outra** — a conexão de mão
       única não aparece testando só um sentido.
@@ -207,6 +223,7 @@ vale rodar o checklist:
 
 ```
 server/
+  sfu.js         worker de mídia, routers por sala, transportes
   config.js      leitura e validação do environment
   auth.js        senha, cookie assinado, rate limit
   signaling.js   salas em memória e repasse de mensagens
@@ -217,9 +234,9 @@ public/
   index.html     entrada
   css/style.css
   js/
-    signaling.js cliente WebSocket com reconexão
-    peer.js      uma conexão WebRTC (perfect negotiation)
-    mesh.js      cria e destrói peers conforme a sala muda
+    signaling.js cliente WebSocket, reconexão e pedidos com resposta
+    sfu.js       um transporte de envio, N consumidores
+    vendor/      mediasoup-client empacotado (gerado por tools/)
     capture.js   getDisplayMedia/getUserMedia e opções de qualidade
     stats.js     getStats() traduzido para o cabeçalho do tile
     native.js    ponte com o app desktop, quando existe
