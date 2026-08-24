@@ -1,12 +1,13 @@
 /**
- * Salas em memória e repasse de sinalização.
+ * Salas em memória e sinalização do SFU.
  *
- * O servidor é um carteiro: nunca interpreta SDP nem candidatos ICE. Recebe um
- * envelope com destinatário, confere que remetente e destinatário estão na
- * mesma sala, e entrega o conteúdo opaco.
+ * A sala continua sendo o que era: presença, apelidos, limite de pessoas. O que
+ * mudou foi o transporte da mídia — antes o servidor repassava envelopes opacos
+ * entre navegadores que se conectavam direto; agora ele **recebe e distribui** a
+ * mídia, e as mensagens carregam parâmetros que ele precisa entender.
  *
- * `createRoomRegistry` é a lógica pura, testável sem socket nenhum.
- * `attachSignaling` é a fiação com o `ws`.
+ * `createRoomRegistry` é a lógica de sala pura, testável sem socket nem worker.
+ * `attachSignaling` é a fiação com o `ws` e com o SFU.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -18,7 +19,7 @@ export const CLOSE_ROOM_FULL = 4002;
 export const CLOSE_PROTOCOL = 4003;
 
 const HEARTBEAT_MS = 30_000;
-const MAX_PAYLOAD_BYTES = 64 * 1024;
+const MAX_PAYLOAD_BYTES = 256 * 1024;
 const FLOOD_WINDOW_MS = 10_000;
 const FLOOD_MAX_MESSAGES = 300;
 
@@ -57,12 +58,23 @@ export function sanitizeNick(raw) {
   return cleaned.length > 0 ? cleaned : 'Convidado';
 }
 
-export function createRoomRegistry({ maxPeersPerRoom = 5 } = {}) {
+/** As três posições possíveis de uma trilha. */
+export const SLOTS = new Set(['screen-video', 'screen-audio', 'camera']);
+
+export function createRoomRegistry({ maxPeersPerRoom = 5, onRoomEmpty = null } = {}) {
   const rooms = new Map(); // roomId -> Map<peerId, peer>
-  const index = new Map(); // peerId -> { roomId, peer }
+  const index = new Map(); // peerId -> peer
 
   function publicView(peer) {
-    return { id: peer.id, nick: peer.nick, sharing: peer.sharing, cam: peer.cam };
+    return {
+      id: peer.id,
+      nick: peer.nick,
+      sharing: peer.sharing,
+      cam: peer.cam,
+      // Quem chega precisa saber o que já está sendo transmitido para poder
+      // pedir. Sem isto, só veria quem começasse a transmitir depois.
+      producers: [...peer.producers.values()],
+    };
   }
 
   function broadcast(roomId, message, exceptId = null) {
@@ -75,11 +87,7 @@ export function createRoomRegistry({ maxPeersPerRoom = 5 } = {}) {
   }
 
   return {
-    /**
-     * Coloca um peer na sala. `send` é injetado para que os testes observem as
-     * mensagens sem abrir socket.
-     */
-    join({ roomId, nick, send, id = randomBytes(8).toString('hex') }) {
+    join({ roomId, nick, send, media = null, id = randomBytes(8).toString('hex') }) {
       const room = rooms.get(roomId) ?? new Map();
 
       if (room.size >= maxPeersPerRoom) {
@@ -90,7 +98,16 @@ export function createRoomRegistry({ maxPeersPerRoom = 5 } = {}) {
         };
       }
 
-      const peer = { id, nick: sanitizeNick(nick), send, sharing: false, cam: false, roomId };
+      const peer = {
+        id,
+        nick: sanitizeNick(nick),
+        send,
+        media,
+        sharing: false,
+        cam: false,
+        roomId,
+        producers: new Map(), // producerId -> { id, slot, kind }
+      };
 
       const others = [...room.values()].map(publicView);
 
@@ -104,38 +121,61 @@ export function createRoomRegistry({ maxPeersPerRoom = 5 } = {}) {
       return { ok: true, peer };
     },
 
-    /** Tira o peer da sala e apaga a sala quando o último sai. */
     leave(peerId) {
       const peer = index.get(peerId);
       if (!peer) return false;
 
       index.delete(peerId);
+      peer.media?.close();
 
       const room = rooms.get(peer.roomId);
       if (room) {
         room.delete(peerId);
-        if (room.size === 0) rooms.delete(peer.roomId);
-        else broadcast(peer.roomId, { t: 'peer-leave', id: peerId });
+
+        if (room.size === 0) {
+          rooms.delete(peer.roomId);
+          // O router da sala vazia não serve mais a ninguém e segura memória do
+          // worker até ser fechado.
+          onRoomEmpty?.(peer.roomId);
+        } else {
+          broadcast(peer.roomId, { t: 'peer-leave', id: peerId });
+        }
       }
 
       return true;
     },
 
-    /**
-     * Repassa `data` de um peer a outro da mesma sala. Conteúdo nunca é lido —
-     * a checagem é só de origem e destino.
-     */
-    relay(fromId, toId, data) {
-      const from = index.get(fromId);
-      const to = index.get(toId);
+    /** Anuncia uma trilha nova para a sala inteira. */
+    addProducer(peerId, { id, slot, kind }) {
+      const peer = index.get(peerId);
+      if (!peer) return false;
 
-      if (!from || !to || from.roomId !== to.roomId) return false;
-
-      to.send({ t: 'signal', from: fromId, data });
+      peer.producers.set(id, { id, slot, kind });
+      broadcast(peer.roomId, { t: 'new-producer', peerId, id, slot, kind }, peerId);
       return true;
     },
 
-    /** Marca quem está transmitindo tela e/ou câmera e avisa a sala. */
+    removeProducer(peerId, producerId) {
+      const peer = index.get(peerId);
+      if (!peer) return false;
+
+      if (!peer.producers.delete(producerId)) return false;
+
+      broadcast(peer.roomId, { t: 'producer-closed', peerId, id: producerId }, peerId);
+      return true;
+    },
+
+    /** Localiza quem produz uma trilha, para o consumidor poder pedi-la. */
+    ownerOfProducer(roomId, producerId) {
+      const room = rooms.get(roomId);
+      if (!room) return null;
+
+      for (const peer of room.values()) {
+        if (peer.producers.has(producerId)) return peer;
+      }
+      return null;
+    },
+
     setState(peerId, { sharing, cam }) {
       const peer = index.get(peerId);
       if (!peer) return false;
@@ -143,7 +183,11 @@ export function createRoomRegistry({ maxPeersPerRoom = 5 } = {}) {
       peer.sharing = Boolean(sharing);
       peer.cam = Boolean(cam);
 
-      broadcast(peer.roomId, { t: 'peer-state', id: peerId, sharing: peer.sharing, cam: peer.cam }, peerId);
+      broadcast(
+        peer.roomId,
+        { t: 'peer-state', id: peerId, sharing: peer.sharing, cam: peer.cam },
+        peerId
+      );
       return true;
     },
 
@@ -166,8 +210,12 @@ export function createRoomRegistry({ maxPeersPerRoom = 5 } = {}) {
   };
 }
 
-export function attachSignaling(httpServer, config) {
-  const registry = createRoomRegistry({ maxPeersPerRoom: config.maxPeersPerRoom });
+export function attachSignaling(httpServer, config, sfu) {
+  const registry = createRoomRegistry({
+    maxPeersPerRoom: config.maxPeersPerRoom,
+    onRoomEmpty: (roomId) => sfu.closeRoom(roomId),
+  });
+
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
   // O cookie precisa valer também aqui. Sem esta checagem a senha protegeria a
@@ -204,7 +252,80 @@ export function attachSignaling(httpServer, config) {
       ws.isAlive = true;
     });
 
-    ws.on('message', (raw) => {
+    /**
+     * Os pedidos do SFU são perguntas com resposta, e não avisos: o navegador
+     * fica esperando parâmetros para poder seguir. Por isso cada um carrega um
+     * `rid`, que volta na resposta e deixa o cliente usar promessas.
+     */
+    async function handleRequest(message) {
+      const peer = registry.get(ws.peerId);
+      if (!peer?.media) throw new Error('sem mídia nesta sessão');
+
+      switch (message.t) {
+        case 'sfu-caps':
+          return { rtpCapabilities: await peer.media.capabilities() };
+
+        case 'sfu-transport':
+          return peer.media.createTransport(message.direction === 'send' ? 'send' : 'recv');
+
+        case 'sfu-connect': {
+          const ok = await peer.media.connectTransport(message.transportId, message.dtlsParameters);
+          if (!ok) throw new Error('transporte desconhecido');
+          return { ok: true };
+        }
+
+        case 'sfu-produce': {
+          if (!SLOTS.has(message.slot)) throw new Error('posição de trilha inválida');
+
+          const producer = await peer.media.produce(message.transportId, {
+            kind: message.kind,
+            rtpParameters: message.rtpParameters,
+            slot: message.slot,
+          });
+          if (!producer) throw new Error('transporte desconhecido');
+
+          registry.addProducer(peer.id, {
+            id: producer.id,
+            slot: message.slot,
+            kind: producer.kind,
+          });
+
+          return { id: producer.id };
+        }
+
+        case 'sfu-close-producer':
+          peer.media.closeProducer(message.producerId);
+          registry.removeProducer(peer.id, message.producerId);
+          return { ok: true };
+
+        case 'sfu-consume': {
+          const owner = registry.ownerOfProducer(peer.roomId, message.producerId);
+          const producer = owner?.media?.getProducer(message.producerId);
+          if (!producer) throw new Error('essa trilha não existe mais');
+
+          const consumer = await peer.media.consume(producer, message.rtpCapabilities);
+          if (!consumer) throw new Error('este navegador não consegue receber essa trilha');
+
+          return {
+            id: consumer.id,
+            producerId: producer.id,
+            kind: consumer.kind,
+            rtpParameters: consumer.rtpParameters,
+            peerId: owner.id,
+            slot: producer.appData.slot,
+          };
+        }
+
+        case 'sfu-resume':
+          await peer.media.resume(message.consumerId);
+          return { ok: true };
+
+        default:
+          throw new Error('pedido desconhecido');
+      }
+    }
+
+    ws.on('message', async (raw) => {
       const now = Date.now();
       if (now >= ws.floodResetAt) {
         ws.floodCount = 0;
@@ -241,7 +362,13 @@ export function attachSignaling(httpServer, config) {
           return;
         }
 
-        const result = registry.join({ roomId, nick: message.nick, send });
+        const result = registry.join({
+          roomId,
+          nick: message.nick,
+          send,
+          media: sfu.createPeerMedia(roomId),
+        });
+
         if (!result.ok) {
           fail(result.code, result.message);
           return;
@@ -252,35 +379,38 @@ export function attachSignaling(httpServer, config) {
       }
 
       if (!ws.peerId) {
-        fail(CLOSE_PROTOCOL, 'Entre numa sala antes de sinalizar.');
+        fail(CLOSE_PROTOCOL, 'Entre numa sala antes de falar de mídia.');
         return;
       }
 
-      switch (message.t) {
-        case 'signal':
-          if (typeof message.to === 'string' && message.data) {
-            registry.relay(ws.peerId, message.to, message.data);
-          }
-          break;
-
-        case 'state':
-          registry.setState(ws.peerId, { sharing: message.sharing, cam: message.cam });
-          break;
-
-        default:
-          // Tipo desconhecido é ignorado de propósito: permite adicionar
-          // mensagens novas sem derrubar clientes de versão antiga.
-          break;
+      if (message.t === 'state') {
+        registry.setState(ws.peerId, { sharing: message.sharing, cam: message.cam });
+        return;
       }
+
+      if (message.t.startsWith('sfu-')) {
+        try {
+          const data = await handleRequest(message);
+          send({ t: 'reply', rid: message.rid, data });
+        } catch (error) {
+          // Falha de mídia não derruba o socket: a sala continua de pé e a
+          // pessoa pode tentar transmitir de novo.
+          send({ t: 'reply', rid: message.rid, error: error.message });
+        }
+        return;
+      }
+
+      // Tipo desconhecido é ignorado de propósito: permite adicionar mensagens
+      // novas sem derrubar clientes de versão antiga.
     });
 
-    ws.on('close', () => {
+    const bye = () => {
       if (ws.peerId) registry.leave(ws.peerId);
-    });
+      ws.peerId = null;
+    };
 
-    ws.on('error', () => {
-      if (ws.peerId) registry.leave(ws.peerId);
-    });
+    ws.on('close', bye);
+    ws.on('error', bye);
   });
 
   // Proxies (Traefik no Easypanel) encerram conexão ociosa, e socket morto sem

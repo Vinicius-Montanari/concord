@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import { loadConfig, buildIceServers, ConfigError } from '../config.js';
 
-const MINIMO = { ACCESS_PASSWORD: 'senha', SESSION_SECRET: 'segredo' };
+// Em produção o ANNOUNCED_IP é obrigatório, e a maioria dos casos aqui não é
+// sobre isso — daí o mínimo ser um ambiente de desenvolvimento.
+const MINIMO = { ACCESS_PASSWORD: 'senha', SESSION_SECRET: 'segredo', NODE_ENV: 'development' };
 
 test('faltando senha, o boot falha com mensagem que aponta o caminho', () => {
   assert.throws(() => loadConfig({ SESSION_SECRET: 'x' }), (error) => {
@@ -28,7 +30,41 @@ test('padrões entram quando o opcional não vem', () => {
   assert.equal(config.port, 3000);
   assert.equal(config.maxPeersPerRoom, 5);
   assert.equal(config.sessionTtlDays, 7);
+  assert.equal(config.mediaPort, 44444);
   assert.deepEqual(config.stunUrls, ['stun:stun.l.google.com:19302']);
+});
+
+test('em produção, sem ANNOUNCED_IP o boot falha explicando o efeito', () => {
+  assert.throws(
+    () => loadConfig({ ACCESS_PASSWORD: 'senha', SESSION_SECRET: 'segredo' }),
+    (error) => {
+      assert.ok(error instanceof ConfigError);
+      assert.match(error.message, /ANNOUNCED_IP/);
+      // A mensagem precisa dizer o sintoma, senão o deploy quebra em silêncio.
+      assert.match(error.message, /v[ií]deo nunca aparece/);
+      return true;
+    }
+  );
+});
+
+test('em produção, com ANNOUNCED_IP o boot passa', () => {
+  const config = loadConfig({
+    ACCESS_PASSWORD: 'senha',
+    SESSION_SECRET: 'segredo',
+    ANNOUNCED_IP: '203.0.113.10',
+  });
+
+  assert.equal(config.announcedIp, '203.0.113.10');
+  assert.equal(config.isProduction, true);
+});
+
+test('em desenvolvimento o endereço anunciado cai no laço local', () => {
+  assert.equal(loadConfig(MINIMO).announcedIp, '127.0.0.1');
+});
+
+test('MEDIA_PORT inválida é recusada no boot', () => {
+  assert.throws(() => loadConfig({ ...MINIMO, MEDIA_PORT: 'abc' }), ConfigError);
+  assert.throws(() => loadConfig({ ...MINIMO, MEDIA_PORT: '0' }), ConfigError);
 });
 
 test('números inválidos são recusados no boot em vez de virar NaN', () => {

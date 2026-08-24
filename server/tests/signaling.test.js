@@ -48,9 +48,10 @@ test('quem entra recebe welcome com quem já estava', () => {
   assert.equal(welcome.t, 'welcome');
   assert.equal(welcome.selfId, 'bbb');
   assert.equal(welcome.room, 'sala');
-  assert.deepEqual(welcome.peers, [{ id: 'aaa', nick: 'Ana', sharing: false, cam: false }]);
+  assert.deepEqual(welcome.peers, [
+    { id: 'aaa', nick: 'Ana', sharing: false, cam: false, producers: [] },
+  ]);
 
-  // Ana é avisada; ela mesma não recebe o próprio peer-join.
   assert.equal(ana.last().t, 'peer-join');
   assert.equal(ana.last().id, 'bbb');
   assert.equal(bob.inbox.filter((m) => m.t === 'peer-join').length, 0);
@@ -92,8 +93,9 @@ test('sair avisa os outros e libera vaga', () => {
   assert.equal(registry.join({ roomId: 'sala', nick: 'Caio', send: () => {} }).ok, true);
 });
 
-test('a sala some quando o último sai', () => {
-  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+test('a sala some quando o último sai, e o router dela é fechado junto', () => {
+  const fechadas = [];
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5, onRoomEmpty: (id) => fechadas.push(id) });
 
   fakePeer(registry, 'sala', 'Ana', 'aaa');
   assert.equal(registry.roomCount, 1);
@@ -101,6 +103,24 @@ test('a sala some quando o último sai', () => {
   registry.leave('aaa');
   assert.equal(registry.roomCount, 0);
   assert.equal(registry.peerCount, 0);
+  // Sem isto, o router segura memória do worker para sempre.
+  assert.deepEqual(fechadas, ['sala']);
+});
+
+test('sair da sala fecha a mídia daquela pessoa', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+  let fechou = false;
+
+  registry.join({
+    roomId: 'sala',
+    nick: 'Ana',
+    id: 'aaa',
+    send: () => {},
+    media: { close: () => { fechou = true; } },
+  });
+
+  registry.leave('aaa');
+  assert.equal(fechou, true);
 });
 
 test('sair duas vezes não quebra', () => {
@@ -112,41 +132,64 @@ test('sair duas vezes não quebra', () => {
   assert.equal(registry.leave('nunca-existiu'), false);
 });
 
-test('o repasse entrega ao destinatário e a mais ninguém', () => {
+test('uma trilha nova é anunciada à sala, menos a quem a produz', () => {
   const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
 
   const ana = fakePeer(registry, 'sala', 'Ana', 'aaa');
   const bob = fakePeer(registry, 'sala', 'Bob', 'bbb');
-  const caio = fakePeer(registry, 'sala', 'Caio', 'ccc');
-
   ana.inbox.length = 0;
   bob.inbox.length = 0;
-  caio.inbox.length = 0;
 
-  assert.equal(registry.relay('aaa', 'bbb', { sdp: 'opaco' }), true);
+  registry.addProducer('aaa', { id: 'p1', slot: 'screen-video', kind: 'video' });
 
-  assert.deepEqual(bob.inbox, [{ t: 'signal', from: 'aaa', data: { sdp: 'opaco' } }]);
-  assert.deepEqual(caio.inbox, []);
+  assert.deepEqual(bob.inbox, [
+    { t: 'new-producer', peerId: 'aaa', id: 'p1', slot: 'screen-video', kind: 'video' },
+  ]);
   assert.deepEqual(ana.inbox, []);
 });
 
-test('o repasse não atravessa salas', () => {
-  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
-
-  fakePeer(registry, 'sala-a', 'Ana', 'aaa');
-  const bob = fakePeer(registry, 'sala-b', 'Bob', 'bbb');
-  bob.inbox.length = 0;
-
-  assert.equal(registry.relay('aaa', 'bbb', { sdp: 'x' }), false);
-  assert.deepEqual(bob.inbox, []);
-});
-
-test('o repasse para um id inexistente falha em silêncio', () => {
+test('quem chega depois já recebe as trilhas que estão no ar', () => {
   const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
 
   fakePeer(registry, 'sala', 'Ana', 'aaa');
-  assert.equal(registry.relay('aaa', 'fantasma', { sdp: 'x' }), false);
-  assert.equal(registry.relay('fantasma', 'aaa', { sdp: 'x' }), false);
+  registry.addProducer('aaa', { id: 'p1', slot: 'screen-video', kind: 'video' });
+  registry.addProducer('aaa', { id: 'p2', slot: 'screen-audio', kind: 'audio' });
+
+  const bob = fakePeer(registry, 'sala', 'Bob', 'bbb');
+  const ana = bob.inbox[0].peers.find((p) => p.id === 'aaa');
+
+  assert.deepEqual(ana.producers, [
+    { id: 'p1', slot: 'screen-video', kind: 'video' },
+    { id: 'p2', slot: 'screen-audio', kind: 'audio' },
+  ]);
+});
+
+test('fechar uma trilha avisa a sala', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+
+  fakePeer(registry, 'sala', 'Ana', 'aaa');
+  const bob = fakePeer(registry, 'sala', 'Bob', 'bbb');
+  registry.addProducer('aaa', { id: 'p1', slot: 'screen-video', kind: 'video' });
+  bob.inbox.length = 0;
+
+  assert.equal(registry.removeProducer('aaa', 'p1'), true);
+  assert.deepEqual(bob.inbox, [{ t: 'producer-closed', peerId: 'aaa', id: 'p1' }]);
+
+  // A segunda vez não anuncia nada: a trilha já não existia.
+  assert.equal(registry.removeProducer('aaa', 'p1'), false);
+});
+
+test('o dono de uma trilha é encontrado dentro da sala, e só dentro dela', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+
+  fakePeer(registry, 'sala-a', 'Ana', 'aaa');
+  fakePeer(registry, 'sala-b', 'Bob', 'bbb');
+  registry.addProducer('aaa', { id: 'p1', slot: 'screen-video', kind: 'video' });
+
+  assert.equal(registry.ownerOfProducer('sala-a', 'p1')?.id, 'aaa');
+  // Pedir de outra sala não pode encontrar nada — seria vazamento de mídia.
+  assert.equal(registry.ownerOfProducer('sala-b', 'p1'), null);
+  assert.equal(registry.ownerOfProducer('sala-a', 'fantasma'), null);
 });
 
 test('o estado de transmissão chega aos outros e entra no welcome de quem chega depois', () => {
@@ -162,16 +205,14 @@ test('o estado de transmissão chega aos outros e entra no welcome de quem chega
   assert.equal(ana.inbox.filter((m) => m.t === 'peer-state').length, 0);
 
   const caio = fakePeer(registry, 'sala', 'Caio', 'ccc');
-  const anaNoWelcome = caio.inbox[0].peers.find((p) => p.id === 'aaa');
-  assert.equal(anaNoWelcome.sharing, true);
+  assert.equal(caio.inbox[0].peers.find((p) => p.id === 'aaa').sharing, true);
 });
 
 test('o apelido é higienizado na entrada, não só na exibição', () => {
   const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
 
   fakePeer(registry, 'sala', 'Ana', 'aaa');
-  fakePeer(registry, 'sala', '  Bob  ', 'bbb');
+  fakePeer(registry, 'sala', '  Bob  ', 'bbb');
 
-  const bobNaSala = registry.peersIn('sala').find((p) => p.id === 'bbb');
-  assert.equal(bobNaSala.nick, 'Bob');
+  assert.equal(registry.peersIn('sala').find((p) => p.id === 'bbb').nick, 'Bob');
 });
