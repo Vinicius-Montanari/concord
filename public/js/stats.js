@@ -41,9 +41,21 @@ export function createRateMeter() {
       fps: typeof rtp.framesPerSecond === 'number' ? Math.round(rtp.framesPerSecond) : null,
       width: rtp.frameWidth ?? null,
       height: rtp.frameHeight ?? null,
+      // Por que o navegador derrubou a qualidade. É a resposta direta para
+      // "pedi 1440p60 e recebi 15 fps", e distingue as duas causas possíveis:
+      // máquina sem fôlego para codificar, ou rede sem espaço para enviar.
+      limit: rtp.qualityLimitationReason ?? null,
     };
   };
 }
+
+
+/** Tradução do motivo da degradação para algo que se leia de relance. */
+const LIMITES = {
+  cpu: 'travado pela CPU',
+  bandwidth: 'travado pela rede',
+  other: 'travado',
+};
 
 export function formatStats(sample) {
   if (!sample) return '';
@@ -56,6 +68,9 @@ export function formatStats(sample) {
   if (sample.kbps !== null) {
     parts.push(sample.kbps >= 1000 ? `${(sample.kbps / 1000).toFixed(1)} Mb/s` : `${sample.kbps} kb/s`);
   }
+
+  const limite = LIMITES[sample.limit];
+  if (limite) parts.push(limite);
 
   return parts.join(' · ');
 }
