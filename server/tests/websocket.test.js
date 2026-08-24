@@ -18,6 +18,45 @@ import { COOKIE_NAME, signSession } from '../auth.js';
 
 const SECRET = 'segredo-de-integracao';
 
+/**
+ * Dublê do SFU: devolve valores fixos sem subir worker.
+ *
+ * O que estes testes verificam é o protocolo — quem pode pedir o quê, o que
+ * volta, quem é avisado. O worker de verdade tem teste próprio, porque subir um
+ * por caso deixaria a suíte lenta sem cobrir nada a mais aqui.
+ */
+function fakeSfu() {
+  const fechadas = [];
+
+  return {
+    salasFechadas: fechadas,
+    closeRoom: (roomId) => fechadas.push(roomId),
+    createPeerMedia() {
+      const producers = new Map();
+
+      return {
+        capabilities: async () => ({ codecs: ['fake'] }),
+        createTransport: async (direction) => ({ id: `t-${direction}`, iceParameters: {}, iceCandidates: [], dtlsParameters: {} }),
+        connectTransport: async () => true,
+        produce: async (transportId, { kind, slot }) => {
+          const producer = { id: `p-${slot}`, kind, appData: { slot } };
+          producers.set(producer.id, producer);
+          return producer;
+        },
+        closeProducer: (id) => producers.delete(id),
+        getProducer: (id) => producers.get(id) ?? null,
+        consume: async (producer) => ({
+          id: `c-${producer.id}`,
+          kind: producer.kind,
+          rtpParameters: { fake: true },
+        }),
+        resume: async () => true,
+        close: () => producers.clear(),
+      };
+    },
+  };
+}
+
 async function startTestServer({ maxPeersPerRoom = 5 } = {}) {
   const config = loadConfig({
     ACCESS_PASSWORD: 'abacaxi',
@@ -26,8 +65,9 @@ async function startTestServer({ maxPeersPerRoom = 5 } = {}) {
     NODE_ENV: 'development',
   });
 
+  const sfu = fakeSfu();
   const server = createServer(createApp(config));
-  const { wss } = attachSignaling(server, config);
+  const { wss } = attachSignaling(server, config, sfu);
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
@@ -35,6 +75,7 @@ async function startTestServer({ maxPeersPerRoom = 5 } = {}) {
 
   return {
     port,
+    sfu,
     url: `ws://127.0.0.1:${port}/`,
     async stop() {
       // `server.close()` espera toda conexão terminar, e WebSocket não termina
@@ -137,7 +178,33 @@ test('com cookie válido, entrar na sala devolve welcome', async () => {
   }
 });
 
-test('a sinalização atravessa de um socket ao outro sem ser interpretada', async () => {
+/** Manda um pedido do SFU e espera a resposta correlacionada pelo `rid`. */
+async function pedir(cliente, mensagem) {
+  const rid = Math.floor(Math.random() * 1e9);
+  cliente.send({ ...mensagem, rid });
+
+  for (;;) {
+    const resposta = await cliente.next();
+    if (resposta.t === 'reply' && resposta.rid === rid) return resposta;
+  }
+}
+
+test('o SFU só atende quem já entrou numa sala', async () => {
+  const server = await startTestServer();
+  const intruso = client(server.url, validCookie());
+
+  try {
+    await intruso.opened();
+    intruso.send({ t: 'sfu-caps', rid: 1 });
+
+    const { code } = await intruso.closed();
+    assert.equal(code, 4003);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('produzir uma trilha anuncia ela à sala e permite consumi-la', async () => {
   const server = await startTestServer();
   const ana = client(server.url, validCookie());
   const bob = client(server.url, validCookie());
@@ -149,23 +216,90 @@ test('a sinalização atravessa de um socket ao outro sem ser interpretada', asy
 
     await bob.opened();
     bob.send({ t: 'join', room: 'sala', nick: 'Bob' });
-    const bobWelcome = await bob.next();
+    await bob.next();
+    await ana.next(); // peer-join do Bob
 
-    const anaSawBob = await ana.next();
-    assert.equal(anaSawBob.t, 'peer-join');
-    assert.equal(anaSawBob.nick, 'Bob');
+    const transporte = await pedir(ana, { t: 'sfu-transport', direction: 'send' });
+    assert.ok(transporte.data.id);
 
-    // Um payload que nenhum servidor de sinalização deveria tentar entender.
-    const payload = { description: { type: 'offer', sdp: 'v=0 conteudo opaco' } };
-    ana.send({ t: 'signal', to: bobWelcome.selfId, data: payload });
+    const produzido = await pedir(ana, {
+      t: 'sfu-produce',
+      transportId: transporte.data.id,
+      kind: 'video',
+      rtpParameters: {},
+      slot: 'screen-video',
+    });
+    assert.ok(produzido.data.id);
 
-    const relayed = await bob.next();
-    assert.equal(relayed.t, 'signal');
-    assert.equal(relayed.from, anaWelcome.selfId);
-    assert.deepEqual(relayed.data, payload);
+    // Bob é avisado sem ter pedido nada.
+    const aviso = await bob.next();
+    assert.equal(aviso.t, 'new-producer');
+    assert.equal(aviso.peerId, anaWelcome.selfId);
+    assert.equal(aviso.slot, 'screen-video');
+
+    await pedir(bob, { t: 'sfu-transport', direction: 'recv' });
+    const consumido = await pedir(bob, {
+      t: 'sfu-consume',
+      producerId: produzido.data.id,
+      rtpCapabilities: {},
+    });
+
+    assert.equal(consumido.data.producerId, produzido.data.id);
+    assert.equal(consumido.data.peerId, anaWelcome.selfId);
+    assert.equal(consumido.data.slot, 'screen-video');
   } finally {
     ana.close();
     bob.close();
+    await server.stop();
+  }
+});
+
+test('uma posição de trilha inventada é recusada', async () => {
+  const server = await startTestServer();
+  const ana = client(server.url, validCookie());
+
+  try {
+    await ana.opened();
+    ana.send({ t: 'join', room: 'sala', nick: 'Ana' });
+    await ana.next();
+
+    const transporte = await pedir(ana, { t: 'sfu-transport', direction: 'send' });
+    const resposta = await pedir(ana, {
+      t: 'sfu-produce',
+      transportId: transporte.data.id,
+      kind: 'video',
+      rtpParameters: {},
+      slot: 'tela-inteira-do-vizinho',
+    });
+
+    assert.match(resposta.error, /posição de trilha inválida/);
+  } finally {
+    ana.close();
+    await server.stop();
+  }
+});
+
+test('falha de mídia responde com erro sem derrubar o socket', async () => {
+  const server = await startTestServer();
+  const ana = client(server.url, validCookie());
+
+  try {
+    await ana.opened();
+    ana.send({ t: 'join', room: 'sala', nick: 'Ana' });
+    await ana.next();
+
+    const resposta = await pedir(ana, {
+      t: 'sfu-consume',
+      producerId: 'nunca-existiu',
+      rtpCapabilities: {},
+    });
+    assert.match(resposta.error, /não existe mais/);
+
+    // A sala continua de pé: dá para pedir outra coisa logo em seguida.
+    const caps = await pedir(ana, { t: 'sfu-caps' });
+    assert.ok(caps.data.rtpCapabilities);
+  } finally {
+    ana.close();
     await server.stop();
   }
 });

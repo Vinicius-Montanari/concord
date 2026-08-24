@@ -131,7 +131,31 @@ export function loadConfig(env = process.env) {
     // Cookie `Secure` quebraria o desenvolvimento local em http://localhost.
     // Em produção (Easypanel + Let's Encrypt) sempre há HTTPS.
     isProduction: (env.NODE_ENV ?? 'production') === 'production',
+
+    // Porta única por onde toda a mídia entra e sai. Precisa estar publicada
+    // como UDP no serviço do Easypanel, na seção Ports.
+    mediaPort: positiveInt(env, 'MEDIA_PORT', 44444),
   };
+
+  /**
+   * O endereço que o servidor anuncia aos navegadores para receber mídia.
+   *
+   * Sem ele, o mediasoup anuncia o IP interno do container — que nenhum
+   * navegador de fora alcança — e a conexão morre em silêncio, com a sala
+   * carregando normalmente e nenhum vídeo aparecendo. É o erro de deploy mais
+   * caro deste projeto, então em produção ele é obrigatório.
+   */
+  const announcedIp = (env.ANNOUNCED_IP ?? '').trim();
+
+  if (config.isProduction && !announcedIp) {
+    throw new ConfigError(
+      'ANNOUNCED_IP é obrigatória em produção: é o IP público do VPS, o endereço ' +
+        'que os navegadores usam para enviar e receber vídeo. Sem ela a sala abre ' +
+        'e o vídeo nunca aparece.'
+    );
+  }
+
+  config.announcedIp = announcedIp || '127.0.0.1';
 
   config.iceServers = buildIceServers(config);
 

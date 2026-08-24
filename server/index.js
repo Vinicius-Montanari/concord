@@ -22,6 +22,7 @@ import {
   verifySession,
 } from './auth.js';
 import { attachSignaling } from './signaling.js';
+import { createSfu } from './sfu.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, '..', 'public');
@@ -139,19 +140,25 @@ export function createApp(config) {
   return app;
 }
 
-export function startServer(config) {
+export async function startServer(config) {
   const app = createApp(config);
   const httpServer = createServer(app);
 
-  attachSignaling(httpServer, config);
+  // O SFU sobe antes do HTTP: sem ele a sala abre e ninguém vê nada, e é
+  // melhor falhar no boot do que servir uma sala quebrada.
+  const sfu = await createSfu(config);
+  attachSignaling(httpServer, config, sfu);
 
   httpServer.listen(config.port, () => {
-    const turn = config.turnUrl ? 'com TURN' : 'somente STUN';
-    console.log(`Concord ouvindo na porta ${config.port} (${turn}).`);
+    console.log(
+      `Concord ouvindo na porta ${config.port}; mídia na porta ${config.mediaPort}/udp ` +
+        `anunciada como ${config.announcedIp}.`
+    );
   });
 
-  const shutdown = (signal) => {
+  const shutdown = async (signal) => {
     console.log(`Recebido ${signal}, encerrando.`);
+    await sfu.close().catch(() => {});
     httpServer.close(() => process.exit(0));
     // Se sobrar conexão pendurada, não vale segurar o deploy indefinidamente.
     setTimeout(() => process.exit(0), 10_000).unref();
@@ -166,15 +173,23 @@ export function startServer(config) {
 const isEntrypoint = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 
 if (isEntrypoint) {
-  try {
-    // Conveniência de desenvolvimento; em produção o ambiente já vem pronto.
-    loadDotEnv(path.join(here, '..', '.env'));
-    startServer(loadConfig());
-  } catch (error) {
+  // Conveniência de desenvolvimento; em produção o ambiente já vem pronto.
+  loadDotEnv(path.join(here, '..', '.env'));
+
+  // `startServer` virou assíncrona ao subir o worker de mídia, então o try/catch
+  // de antes deixaria de ver a falha mais provável do boot.
+  const morrer = (error) => {
     if (error instanceof ConfigError) {
       console.error(`\nConcord não subiu: ${error.message}\n`);
-      process.exit(1);
+    } else {
+      console.error('\nConcord não subiu:', error);
     }
-    throw error;
+    process.exit(1);
+  };
+
+  try {
+    startServer(loadConfig()).catch(morrer);
+  } catch (error) {
+    morrer(error);
   }
 }
