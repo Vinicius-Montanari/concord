@@ -131,9 +131,16 @@ export async function createSfu(config) {
           enableUdp: true,
           enableTcp: true,
           preferUdp: true,
-          // Teto generoso: quem decide a qualidade é quem transmite, e o
-          // projeto não impõe limite.
-          initialAvailableOutgoingBitrate: 3_000_000,
+          /**
+           * Por onde a estimativa de banda começa ao distribuir para quem
+           * assiste.
+           *
+           * Ela sobe provando aos poucos, então começar baixo faz a imagem
+           * levar um tempo desconfortável para chegar à resolução pedida.
+           * Começar alto demais também não presta — provoca perda de pacote
+           * até o estimador se corrigir. Este valor cobre 1440p60 sem exagero.
+           */
+          initialAvailableOutgoingBitrate: config.initialBitrate,
         });
 
         transports.set(transport.id, transport);

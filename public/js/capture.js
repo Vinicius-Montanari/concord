@@ -264,12 +264,41 @@ export function formatBitrate(mbps) {
 }
 
 /**
- * Estimativa de upload no mesh: uma cópia da tela por pessoa, mais a webcam.
+ * Upload de quem transmite.
  *
- * É informação, não trava. Com bitrate automático não há número a mostrar,
- * porque quem decide é o navegador.
+ * Com o SFU é uma cópia só, independentemente de quantas pessoas assistem —
+ * quem multiplica é o servidor. No mesh isto era multiplicado pelo número de
+ * pessoas, e continuar assim depois da migração passaria a assustar à toa.
  */
-export function estimatedUploadMbps({ bitrateMbps, peers, camera }) {
-  if (bitrateMbps === null || peers < 1) return null;
-  return Math.round((bitrateMbps + (camera ? 1 : 0)) * peers);
+export function estimatedUploadMbps({ bitrateMbps, camera }) {
+  if (bitrateMbps === null) return null;
+  return Math.round(bitrateMbps + (camera ? 1 : 0));
+}
+
+/**
+ * Bitrate que a resolução e a taxa de quadros escolhidas pedem.
+ *
+ * Sai da conta de pixels por segundo, calibrada em 1080p60 a 8 Mb/s para
+ * conteúdo de tela com VP9. É referência, não regra: quem quiser mandar menos
+ * manda, e vê a imagem ficar mais mole; quem mandar mais só gasta banda.
+ *
+ * Existe porque a falha silenciosa é cruel — pedir 1440p60 com orçamento de
+ * 1080p faz o navegador **derrubar a resolução** para segurar os quadros, e a
+ * pessoa jura que escolheu 1440p.
+ */
+const BITS_POR_PIXEL = 8_000_000 / (1920 * 1080 * 60);
+
+export function recommendedBitrateMbps(resolutionKey, frameRate) {
+  const size = RESOLUTIONS[resolutionKey];
+  // "Original" depende do monitor de quem transmite; não há o que calcular.
+  if (!size?.width || !size?.height) return null;
+
+  const bruto = (size.width * size.height * frameRate * BITS_POR_PIXEL) / 1_000_000;
+
+  // Aproxima para uma das opções oferecidas, para o número dado bater com algo
+  // que a pessoa consegue escolher.
+  const opcoes = BITRATES.filter((v) => v !== null);
+  return opcoes.reduce((melhor, atual) =>
+    Math.abs(atual - bruto) < Math.abs(melhor - bruto) ? atual : melhor
+  );
 }

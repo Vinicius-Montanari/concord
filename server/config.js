@@ -135,6 +135,10 @@ export function loadConfig(env = process.env) {
     // Porta única por onde toda a mídia entra e sai. Precisa estar publicada
     // como UDP no serviço do Easypanel, na seção Ports.
     mediaPort: positiveInt(env, 'MEDIA_PORT', 44444),
+
+    // Ponto de partida da estimativa de banda ao distribuir a mídia, em bits
+    // por segundo. Sobe sozinha a partir daqui.
+    initialBitrate: positiveInt(env, 'INITIAL_BITRATE', 12_000_000),
   };
 
   /**
