@@ -25,6 +25,7 @@ import {
   captureScreen,
   estimatedUploadMbps,
   formatBitrate,
+  recommendedBitrateMbps,
   listAudioInputs,
   onStreamEnded,
   retuneScreen,
@@ -167,23 +168,27 @@ function currentQuality() {
   };
 }
 
-/** Custo estimado de upload. Informação, não trava. */
+/**
+ * Custo de upload e, quando faz falta, o bitrate que a escolha pede.
+ *
+ * O aviso de bitrate insuficiente é o mais útil dos dois: pedir 1440p60 com
+ * orçamento de 1080p não dá erro — o navegador derruba a resolução para segurar
+ * os quadros, e a pessoa jura que escolheu 1440p.
+ */
 function updateHint() {
-  const peers = sfu?.size ?? 0;
+  const escolhido = currentBitrateMbps();
+  const partes = [];
 
-  if (peers === 0) {
-    dom.hint.textContent = '';
-    return;
+  const upload = estimatedUploadMbps({ bitrateMbps: escolhido, camera: Boolean(cameraStream) });
+  partes.push(upload === null ? 'bitrate a cargo do navegador' : `≈ ${upload} Mb/s de upload`);
+
+  const recomendado = recommendedBitrateMbps(dom.resolution.value, Number(dom.framerate.value));
+  if (recomendado !== null && escolhido !== null && escolhido < recomendado) {
+    const nome = RESOLUTIONS[dom.resolution.value]?.label ?? dom.resolution.value;
+    partes.push(`${nome} a ${dom.framerate.value} fps pede ~${recomendado} Mb/s`);
   }
 
-  const upload = estimatedUploadMbps({
-    bitrateMbps: currentBitrateMbps(),
-    peers,
-    camera: Boolean(cameraStream),
-  });
-
-  dom.hint.textContent =
-    upload === null ? 'bitrate a cargo do navegador' : `≈ ${upload} Mb/s de upload`;
+  dom.hint.textContent = partes.join(' · ');
 }
 
 /* ------------------------------------------------------------------ estado */

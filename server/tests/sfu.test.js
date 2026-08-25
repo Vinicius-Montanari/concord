@@ -17,6 +17,7 @@ const CONFIG = {
   // Porta alta e específica para não brigar com nada em uso na máquina.
   mediaPort: 45871,
   announcedIp: '127.0.0.1',
+  initialBitrate: 12_000_000,
 };
 
 test('o worker sobe e o router oferece os codecs que o projeto usa', async () => {
