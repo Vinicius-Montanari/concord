@@ -182,9 +182,21 @@ function updateHint() {
   const upload = estimatedUploadMbps({ bitrateMbps: escolhido, camera: Boolean(cameraStream) });
   partes.push(upload === null ? 'bitrate a cargo do navegador' : `≈ ${upload} Mb/s de upload`);
 
-  const recomendado = recommendedBitrateMbps(dom.resolution.value, Number(dom.framerate.value));
+  // Transmitindo, a medida real manda: numa tela ultrawide são bem mais pixels
+  // do que o nome da resolução sugere, e a conta nominal subestimaria.
+  const medida = screenStream?.getVideoTracks()[0]?.getSettings() ?? null;
+  const recomendado = recommendedBitrateMbps(
+    dom.resolution.value,
+    Number(dom.framerate.value),
+    medida
+  );
+
   if (recomendado !== null && escolhido !== null && escolhido < recomendado) {
-    const nome = RESOLUTIONS[dom.resolution.value]?.label ?? dom.resolution.value;
+    const nome =
+      medida?.width && medida?.height
+        ? `${medida.width}×${medida.height}`
+        : (RESOLUTIONS[dom.resolution.value]?.label ?? dom.resolution.value);
+
     partes.push(`${nome} a ${dom.framerate.value} fps pede ~${recomendado} Mb/s`);
   }
 
