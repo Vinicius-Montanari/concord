@@ -44,7 +44,8 @@ const dom = {
   roomName: document.getElementById('room-name'),
   copyLink: document.getElementById('copy-link'),
   connStatus: document.getElementById('conn-status'),
-  peerCount: document.getElementById('peer-count'),
+  people: document.getElementById('people'),
+  peoplePanel: document.getElementById('people-panel'),
   selfTally: document.getElementById('self-tally'),
   share: document.getElementById('share'),
   shareTally: document.getElementById('share-tally'),
@@ -189,12 +190,26 @@ function updateHint() {
 
 function updatePeerCount() {
   const total = peerCount + 1;
-  dom.peerCount.textContent = total === 1 ? 'só você' : `${total} na sala`;
+  dom.people.textContent = total === 1 ? 'só você' : `${total} na sala`;
+  refreshPeople();
   updateHint();
+}
+
+/** A lista de quem está na sala, montada do que já sabemos por presença. */
+function refreshPeople() {
+  const pessoas = [{ nick, sharing: Boolean(screenStream), cam: Boolean(cameraStream), self: true }];
+
+  for (const [id, apelido] of nicks) {
+    const estado = states.get(id) ?? { sharing: false, cam: false };
+    pessoas.push({ nick: apelido, sharing: estado.sharing, cam: estado.cam, self: false });
+  }
+
+  ui.setPeople(pessoas);
 }
 
 function announceState() {
   signaling?.send({ t: 'state', sharing: Boolean(screenStream), cam: Boolean(cameraStream) });
+  refreshPeople();
 }
 
 function applyPeerState(peerId) {
@@ -208,6 +223,8 @@ function applyPeerState(peerId) {
 
   if (cam) ui.ensureCam(peerId, name, streams.camera);
   else ui.removeCam(peerId);
+
+  refreshPeople();
 }
 
 /* --------------------------------------------------------- compartilhamento */
@@ -701,13 +718,35 @@ dom.picker.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !dom.picker.hidden) closePicker();
+  if (event.key !== 'Escape') return;
+
+  if (!dom.picker.hidden) closePicker();
+  else if (!dom.peoplePanel.hidden) {
+    dom.peoplePanel.hidden = true;
+    dom.people.setAttribute('aria-expanded', 'false');
+  }
 });
 dom.camera.addEventListener('click', toggleCamera);
 
 for (const control of [dom.resolution, dom.framerate, dom.bitrate, dom.priority]) {
   control.addEventListener('change', applyChoices);
 }
+
+dom.people.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const abrindo = dom.peoplePanel.hidden;
+  dom.peoplePanel.hidden = !abrindo;
+  dom.people.setAttribute('aria-expanded', String(abrindo));
+});
+
+// Clicar fora fecha: um painel que só fecha no próprio botão vira estorvo.
+document.addEventListener('click', (event) => {
+  if (dom.peoplePanel.hidden) return;
+  if (dom.peoplePanel.contains(event.target)) return;
+
+  dom.peoplePanel.hidden = true;
+  dom.people.setAttribute('aria-expanded', 'false');
+});
 
 dom.copyLink.addEventListener('click', async () => {
   try {

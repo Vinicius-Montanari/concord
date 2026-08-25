@@ -117,6 +117,21 @@ Mexer em qualquer controle no meio da transmissão **não** reabre o seletor: o
 ajuste é aplicado na trilha que já está no ar. As escolhas ficam salvas para a
 próxima sessão.
 
+### Volume por pessoa
+
+Cada transmissão tem seu próprio controle de volume no cabeçalho do tile, e ele
+é **só seu** — baixar o som de alguém não muda nada para os outros. O volume
+escolhido sobrevive à pessoa parar e recomeçar a transmitir, então não é preciso
+reajustar toda hora.
+
+O seu próprio tile não tem esse controle: ele já entra mudo, porque ouvir o
+próprio som em eco não serve para nada.
+
+### Quem está na sala
+
+A contagem no topo é um botão. Clicando, ela abre a lista de quem está lá, com
+marcação de quem está transmitindo tela e quem está com câmera ligada.
+
 ### O que esperar do áudio
 
 | Tipo de fonte | Áudio |

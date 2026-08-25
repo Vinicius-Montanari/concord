@@ -26,7 +26,14 @@
 
         <div class="topbar__meta">
           <span class="readout" id="conn-status">conectando…</span>
-          <span class="readout" id="peer-count">—</span>
+
+          <!-- A contagem é o próprio botão: quem quer saber quantos já está
+               olhando para ela, e quem quer saber quem clica. -->
+          <div class="roster">
+            <button class="roster__toggle readout" id="people" aria-expanded="false">—</button>
+            <div class="roster__panel" id="people-panel" hidden></div>
+          </div>
+
           <a class="btn" href="/">Sair</a>
         </div>
       </header>

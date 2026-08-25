@@ -416,6 +416,133 @@ select.field {
   gap: 18px;
 }
 
+/* Quem está na sala. A contagem no topo abre a lista. */
+.roster {
+  position: relative;
+}
+
+.roster__toggle {
+  padding: 5px 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.roster__toggle:hover,
+.roster__toggle[aria-expanded='true'] {
+  background: var(--ink-200);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.roster__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 300;
+  min-width: 220px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 6px;
+  background: var(--ink-100);
+  border: 1px solid var(--line-hot);
+  border-radius: var(--radius);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  animation: rise 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+
+.person + .person {
+  border-top: 1px solid var(--line);
+}
+
+.person__nick {
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.person__marks {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-mute);
+}
+
+.person__mark[data-on='true'] {
+  color: var(--amber);
+}
+
+/* Volume por pessoa, e só para quem ouve: não muda nada para os outros. */
+.tile__volume {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+}
+
+.tile__mute {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.tile__mute:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.tile__mute[data-muted='true'] {
+  color: var(--live);
+}
+
+.tile__slider {
+  width: 58px;
+  height: 3px;
+  appearance: none;
+  background: var(--ink-400);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.tile__slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  cursor: pointer;
+}
+
+.tile__slider:hover::-webkit-slider-thumb {
+  background: var(--amber);
+}
+
 /* Palco: onde as telas compartilhadas aparecem. */
 .stage {
   position: relative;
