@@ -394,3 +394,21 @@ test('sair da sala avisa quem ficou', async () => {
     await server.stop();
   }
 });
+
+test('o healthcheck informa a versão em execução', async () => {
+  const server = await startTestServer();
+
+  try {
+    const resposta = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+    const corpo = await resposta.json();
+
+    assert.equal(corpo.ok, true);
+    assert.equal(typeof corpo.uptime, 'number');
+    // Sem a variável do build, "desconhecido" cortado em 7 letras. O que
+    // importa é o campo existir sempre: é ele que responde "o deploy pegou?".
+    assert.equal(typeof corpo.version, 'string');
+    assert.ok(corpo.version.length > 0);
+  } finally {
+    await server.stop();
+  }
+});

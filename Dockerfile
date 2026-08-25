@@ -14,6 +14,12 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server/ ./server/
 COPY public/ ./public/
 
+# O Easypanel passa o commit como build arg. Guardá-lo no ambiente permite
+# perguntar ao servidor que versão ele está rodando, em vez de deduzir por
+# tamanho de arquivo quando um deploy parece não ter surtido efeito.
+ARG GIT_SHA=desconhecido
+ENV GIT_SHA=$GIT_SHA
+
 USER node
 EXPOSE 3000
 # Toda a mídia entra e sai por esta porta. Precisa estar publicada como UDP na
