@@ -14,6 +14,19 @@
 import { createWorker, getSupportedRtpCapabilities } from 'mediasoup';
 
 /**
+ * Onde o codificador do Chrome começa, em kb/s.
+ *
+ * Sem isto ele parte de uns 300 kb/s e sobe provando devagar — a imagem leva
+ * dezenas de segundos para chegar na resolução pedida, e quem está olhando jura
+ * que o app "não puxa a internet". Começar já num patamar alto encurta essa
+ * escalada.
+ *
+ * Não é um piso: se a rede não sustentar, a estimativa desce normalmente. Por
+ * isso um valor ambicioso aqui é seguro, enquanto um piso forçado não seria.
+ */
+const START_BITRATE_KBPS = 4000;
+
+/**
  * VP9 primeiro por render bem melhor que VP8 em conteúdo de tela na mesma
  * banda. Opus estéreo a 48 kHz casa com o que o capturador nativo entrega, o
  * que evita reamostragem no caminho.
@@ -30,18 +43,23 @@ const MEDIA_CODECS = [
     kind: 'video',
     mimeType: 'video/VP9',
     clockRate: 90000,
-    parameters: { 'profile-id': 2 },
+    parameters: { 'profile-id': 2, 'x-google-start-bitrate': START_BITRATE_KBPS },
   },
   {
     kind: 'video',
     mimeType: 'video/VP8',
     clockRate: 90000,
+    parameters: { 'x-google-start-bitrate': START_BITRATE_KBPS },
   },
   {
     kind: 'video',
     mimeType: 'video/H264',
     clockRate: 90000,
-    parameters: { 'packetization-mode': 1, 'profile-level-id': '42e01f' },
+    parameters: {
+      'packetization-mode': 1,
+      'profile-level-id': '42e01f',
+      'x-google-start-bitrate': START_BITRATE_KBPS,
+    },
   },
 ];
 

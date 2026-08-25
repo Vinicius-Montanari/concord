@@ -36,6 +36,13 @@ export const PRIORITIES = {
     contentHint: 'motion',
     degradationPreference: 'maintain-framerate',
   },
+  balanced: {
+    label: 'Equilíbrio',
+    // Sem dica de conteúdo: quem escolhe equilíbrio não está dizendo se o que
+    // transmite é jogo ou texto, então forçar um dos dois seria chutar por ele.
+    contentHint: '',
+    degradationPreference: 'balanced',
+  },
   detail: {
     label: 'Nitidez',
     contentHint: 'detail',
@@ -68,16 +75,22 @@ export function canCaptureSystemAudio() {
 
 export class CaptureCancelled extends Error {}
 
-/** Monta as restrições de vídeo. "Original" não pede tamanho nenhum. */
+/**
+ * Monta as restrições de vídeo. "Original" não pede tamanho nenhum.
+ *
+ * Só a **altura** é restringida, nunca a largura. Pedir as duas faz o navegador
+ * encolher a imagem até caber nos dois limites, e numa tela ultrawide isso
+ * mutila o quadro: 3440×1440 pedindo "2560×1440" vira 2560×1072 — perde 368
+ * linhas para caber numa largura que não era a dele.
+ *
+ * A letra "p" sempre significou linhas. Restringindo só a altura, a ultrawide
+ * sai 3440×1440 e o monitor 16:9 sai 2560×1440, cada um no formato que tem.
+ */
 function videoConstraints(resolutionKey, frameRate) {
   const size = RESOLUTIONS[resolutionKey] ?? RESOLUTIONS[DEFAULTS.resolution];
 
   const constraints = { frameRate: { ideal: frameRate, max: frameRate } };
-
-  if (size.width && size.height) {
-    constraints.width = { ideal: size.width };
-    constraints.height = { ideal: size.height };
-  }
+  if (size.height) constraints.height = { ideal: size.height };
 
   return constraints;
 }
@@ -288,9 +301,12 @@ export function estimatedUploadMbps({ bitrateMbps, camera }) {
  */
 const BITS_POR_PIXEL = 8_000_000 / (1920 * 1080 * 60);
 
-export function recommendedBitrateMbps(resolutionKey, frameRate) {
-  const size = RESOLUTIONS[resolutionKey];
-  // "Original" depende do monitor de quem transmite; não há o que calcular.
+export function recommendedBitrateMbps(resolutionKey, frameRate, medida = null) {
+  // Com a transmissão no ar, o tamanho real vale mais que o nominal: numa
+  // ultrawide são 34% mais pixels que a conta 16:9 sugeriria.
+  const size = medida?.width && medida?.height ? medida : RESOLUTIONS[resolutionKey];
+
+  // Sem transmitir, "Original" depende do monitor e não há o que calcular.
   if (!size?.width || !size?.height) return null;
 
   const bruto = (size.width * size.height * frameRate * BITS_POR_PIXEL) / 1_000_000;
