@@ -17,10 +17,19 @@ function playSafely(video, onBlocked) {
   video.play().catch(() => onBlocked?.(video));
 }
 
-export function createUI({ stage, nosignal, filmstrip, toasts, blocker }) {
+export function createUI({ stage, nosignal, filmstrip, toasts, blocker, peoplePanel }) {
   const tiles = new Map();
   const cams = new Map();
   const blockedVideos = new Set();
+
+  /**
+   * Volume escolhido para cada pessoa, guardado fora do tile.
+   *
+   * O tile é destruído e recriado toda vez que alguém para e recomeça a
+   * transmitir. Sem guardar aqui, o volume voltaria ao máximo a cada retomada e
+   * a pessoa teria que baixar de novo.
+   */
+  const volumes = new Map();
 
   let focused = null;
 
@@ -39,6 +48,63 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker }) {
     }
 
     blockedVideos.add(video);
+  }
+
+  /**
+   * Volume por pessoa, aplicado só aqui.
+   *
+   * Mexer nisto não muda nada para os outros: é o volume do elemento de vídeo
+   * desta máquina, e não a transmissão.
+   */
+  function buildVolume(peerId, video) {
+    const wrap = document.createElement('div');
+    wrap.className = 'tile__volume';
+
+    const guardado = volumes.get(peerId) ?? 1;
+    video.volume = guardado;
+    video.muted = guardado === 0;
+
+    const botao = document.createElement('button');
+    botao.type = 'button';
+    botao.className = 'tile__mute';
+    botao.title = 'Silenciar só para você';
+
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.className = 'tile__slider';
+    slider.min = '0';
+    slider.max = '1';
+    slider.step = '0.05';
+    slider.value = String(guardado);
+    slider.title = 'Volume desta transmissão, só para você';
+
+    const pintar = () => {
+      botao.textContent = video.muted || video.volume === 0 ? '🔇' : '🔊';
+      botao.dataset.muted = String(video.muted || video.volume === 0);
+    };
+
+    botao.addEventListener('click', () => {
+      video.muted = !video.muted;
+      // Desmutar com o slider no zero não produziria som nenhum, e a pessoa
+      // acharia que o botão está quebrado.
+      if (!video.muted && video.volume === 0) {
+        video.volume = 0.5;
+        slider.value = '0.5';
+      }
+      volumes.set(peerId, video.muted ? 0 : video.volume);
+      pintar();
+    });
+
+    slider.addEventListener('input', () => {
+      video.volume = Number(slider.value);
+      video.muted = video.volume === 0;
+      volumes.set(peerId, video.volume);
+      pintar();
+    });
+
+    pintar();
+    wrap.append(botao, slider);
+    return wrap;
   }
 
   function refreshStage() {
@@ -82,8 +148,6 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker }) {
       const stats = document.createElement('span');
       stats.className = 'tile__stats';
 
-      head.append(tally, name, stats);
-
       const body = document.createElement('div');
       body.className = 'tile__body';
 
@@ -94,6 +158,14 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker }) {
       // O próprio vídeo entra mudo: ouvir o som do próprio jogo em eco é ruim.
       video.muted = muted;
       video.srcObject = stream;
+
+      head.append(tally, name);
+
+      // O controle precisa do elemento de vídeo, então vem depois dele. E o
+      // próprio tile já entra mudo: oferecer volume nele seria enganoso.
+      if (!muted) head.append(buildVolume(peerId, video));
+
+      head.append(stats);
 
       const expand = document.createElement('button');
       expand.className = 'tile__expand';
@@ -191,6 +263,43 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker }) {
 
       window.setTimeout(() => node.remove(), TOAST_MS);
       return node;
+    },
+
+    /** Redesenha a lista de quem está na sala. */
+    setPeople(pessoas) {
+      if (!peoplePanel) return;
+
+      peoplePanel.replaceChildren();
+
+      for (const pessoa of pessoas) {
+        const linha = document.createElement('div');
+        linha.className = 'person';
+
+        const tally = document.createElement('span');
+        tally.className = 'tally';
+        tally.dataset.state = pessoa.sharing ? 'live' : 'ready';
+
+        const nick = document.createElement('span');
+        nick.className = 'person__nick';
+        nick.textContent = pessoa.self ? `${pessoa.nick} (você)` : pessoa.nick;
+
+        const marcas = document.createElement('span');
+        marcas.className = 'person__marks';
+
+        const tela = document.createElement('span');
+        tela.className = 'person__mark';
+        tela.dataset.on = String(Boolean(pessoa.sharing));
+        tela.textContent = 'tela';
+
+        const cam = document.createElement('span');
+        cam.className = 'person__mark';
+        cam.dataset.on = String(Boolean(pessoa.cam));
+        cam.textContent = 'cam';
+
+        marcas.append(tela, cam);
+        linha.append(tally, nick, marcas);
+        peoplePanel.append(linha);
+      }
     },
 
     block(title, text) {
