@@ -64,6 +64,17 @@ O desenho completo, com as decisões e os limites conhecidos, está em
 
 O `git push` seguinte já dispara o rebuild.
 
+### O deploy pegou?
+
+```bash
+curl -s https://concord.exemplo.com/healthz
+```
+
+Devolve o commit que está rodando. Compare com `git rev-parse --short HEAD`:
+se forem diferentes, o container é de antes e falta um Deploy. O `uptime`
+também zera a cada deploy bem-sucedido, então continuar alto é sinal de que
+nada foi reconstruído.
+
 ### A sala abre e nenhum vídeo aparece
 
 São sempre as mesmas duas causas, nesta ordem:

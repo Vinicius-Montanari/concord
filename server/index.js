@@ -67,8 +67,15 @@ export function createApp(config) {
   }
 
   // Healthcheck fica antes de tudo e sem auth: é o Docker quem chama.
+  //
+  // A versão vai junto para resolver a pergunta "o deploy pegou?" com um fato
+  // em vez de suposição — comparar com o commit local responde na hora.
   app.get('/healthz', (req, res) => {
-    res.json({ ok: true, uptime: Math.round(process.uptime()) });
+    res.json({
+      ok: true,
+      uptime: Math.round(process.uptime()),
+      version: (process.env.GIT_SHA ?? 'desconhecido').slice(0, 7),
+    });
   });
 
   app.get('/api/session', (req, res) => {
