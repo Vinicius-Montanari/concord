@@ -36,8 +36,18 @@ export function createRateMeter() {
       kbps = Math.max(0, Math.round(bits / (timestamp - before.timestamp)));
     }
 
+    // Qual codec está no ar e se a placa de vídeo é que codifica. Responde
+    // "travado pela CPU" antes de qualquer palpite: codificação em software
+    // de 1440p60 é o caminho mais curto para o navegador derrubar a imagem.
+    const codecEntry = rtp.codecId ? report.get?.(rtp.codecId) : null;
+    const codec = codecEntry?.mimeType?.split('/')[1]?.toUpperCase() ?? null;
+    const efficient = rtp.powerEfficientEncoder ?? rtp.powerEfficientDecoder;
+
     return {
       kbps,
+      codec,
+      hardware: typeof efficient === 'boolean' ? efficient : null,
+      implementation: rtp.encoderImplementation ?? rtp.decoderImplementation ?? null,
       fps: typeof rtp.framesPerSecond === 'number' ? Math.round(rtp.framesPerSecond) : null,
       width: rtp.frameWidth ?? null,
       height: rtp.frameHeight ?? null,
@@ -61,6 +71,11 @@ export function formatStats(sample) {
   if (!sample) return '';
 
   const parts = [];
+
+  if (sample.codec) {
+    const onde = sample.hardware === null ? '' : sample.hardware ? ' (hardware)' : ' (software)';
+    parts.push(`${sample.codec}${onde}`);
+  }
 
   if (sample.width && sample.height) parts.push(`${sample.width}×${sample.height}`);
   if (sample.fps !== null) parts.push(`${sample.fps} fps`);

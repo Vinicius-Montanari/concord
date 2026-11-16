@@ -12,6 +12,7 @@ import { createRateMeter, formatStats } from './stats.js';
 import { createAppAudioTrack, isDesktop, listApps, selectApp, stopAppAudio } from './native.js';
 import {
   BITRATES,
+  CODECS,
   CaptureCancelled,
   DEFAULTS,
   FRAME_RATES,
@@ -28,6 +29,8 @@ import {
   recommendedBitrateMbps,
   listAudioInputs,
   onStreamEnded,
+  pickCodec,
+  probeHardwareCodecs,
   retuneScreen,
   stopStream,
   swapAudioTrack,
@@ -55,6 +58,7 @@ const dom = {
   framerate: document.getElementById('framerate'),
   bitrate: document.getElementById('bitrate'),
   priority: document.getElementById('priority'),
+  codec: document.getElementById('codec'),
   camera: document.getElementById('camera'),
   picker: document.getElementById('picker'),
   pickerOptions: document.getElementById('picker-options'),
@@ -134,6 +138,11 @@ function buildControls() {
     Object.entries(PRIORITIES).map(([key, p]) => [key, p.label]),
     escolhas.priority
   );
+  fillSelect(
+    dom.codec,
+    Object.entries(CODECS).map(([key, c]) => [key, c.label]),
+    CODECS[escolhas.codec] ? escolhas.codec : DEFAULTS.codec
+  );
 }
 
 function currentBitrateMbps() {
@@ -146,6 +155,7 @@ function currentChoices() {
     frameRate: Number(dom.framerate.value),
     bitrateMbps: currentBitrateMbps(),
     priority: dom.priority.value,
+    codec: dom.codec.value,
   };
 }
 
@@ -166,6 +176,32 @@ function currentQuality() {
     maxBitrate: mbps === null ? null : mbps * 1_000_000,
     degradationPreference: priority.degradationPreference,
   };
+}
+
+/**
+ * O codec da tela, decidido com a trilha já capturada.
+ *
+ * Esperar a captura importa: o que a placa de vídeo codifica em hardware
+ * depende do tamanho e dos quadros reais, e numa ultrawide o tamanho real não
+ * é o nominal.
+ */
+async function screenCodec() {
+  const settings = screenStream?.getVideoTracks()[0]?.getSettings() ?? {};
+  const choices = currentChoices();
+
+  const hardware = await probeHardwareCodecs({
+    width: settings.width,
+    height: settings.height,
+    frameRate: Math.round(settings.frameRate ?? choices.frameRate),
+    bitrate: currentQuality().maxBitrate ?? undefined,
+  });
+
+  const codec = pickCodec(choices.codec, await sfu.videoCodecs(), hardware);
+  console.info(
+    `[concord] codec da tela: ${codec?.mimeType ?? 'padrão do servidor'}`,
+    `(hardware: ${[...hardware].join(', ') || 'nenhum'})`
+  );
+  return codec;
 }
 
 /**
@@ -295,7 +331,7 @@ async function startSharing(surface, nativo = null) {
   // A barra nativa de "parar compartilhamento" também encerra por aqui.
   onStreamEnded(screenStream, () => stopSharing());
 
-  await sfu.setScreen(screenStream, currentQuality());
+  await sfu.setScreen(screenStream, { ...currentQuality(), codec: await screenCodec() });
 
   ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
 
@@ -370,6 +406,8 @@ async function applyChoices() {
     ui.toast('A fonte não aceitou esse formato. O bitrate foi ajustado assim mesmo.', 'warn');
   }
 
+  // Mesma trilha: se o codec não mudou, isto é só um replaceTrack sem custo.
+  await sfu.setScreen(screenStream, { ...currentQuality(), codec: await screenCodec() });
   await sfu.applyQuality(currentQuality());
 }
 
@@ -745,7 +783,7 @@ document.addEventListener('keydown', (event) => {
 });
 dom.camera.addEventListener('click', toggleCamera);
 
-for (const control of [dom.resolution, dom.framerate, dom.bitrate, dom.priority]) {
+for (const control of [dom.resolution, dom.framerate, dom.bitrate, dom.priority, dom.codec]) {
   control.addEventListener('change', applyChoices);
 }
 

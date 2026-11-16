@@ -41,6 +41,53 @@ test('o worker sobe e o router oferece os codecs que o projeto usa', async () =>
   }
 });
 
+test('o VP9 oferecido é o perfil 0, o de 8 bits', async () => {
+  const sfu = await createSfu(CONFIG);
+
+  try {
+    const media = sfu.createPeerMedia('sala');
+    const { codecs } = await media.capabilities();
+
+    const vp9 = codecs.filter((codec) => codec.mimeType.toLowerCase() === 'video/vp9');
+    assert.ok(vp9.length > 0, 'VP9 deveria estar disponível');
+
+    // O perfil 2 é o de 10 bits. O mediasoup-client casa o perfil do VP9 de
+    // forma estrita, então oferecer só ele obriga o Chrome a codificar 10 bits
+    // em software — e a captura de tela vive travada pela CPU.
+    for (const codec of vp9) {
+      assert.equal(codec.parameters['profile-id'] ?? 0, 0);
+    }
+
+    media.close();
+  } finally {
+    await sfu.close();
+  }
+});
+
+test('há codecs com codificador de hardware comum: H.264 e AV1', async () => {
+  const sfu = await createSfu(CONFIG);
+
+  try {
+    const media = sfu.createPeerMedia('sala');
+    const { codecs } = await media.capabilities();
+
+    const h264 = codecs.find((codec) => codec.mimeType.toLowerCase() === 'video/h264');
+    assert.ok(h264, 'H.264 deveria estar disponível');
+    // Sem isto o nível anunciado (3.1) limita o que o outro lado aceita
+    // receber, e 1440p60 passa do teto do nível.
+    assert.equal(h264.parameters['level-asymmetry-allowed'], 1);
+
+    assert.ok(
+      codecs.some((codec) => codec.mimeType.toLowerCase() === 'video/av1'),
+      'AV1 deveria estar disponível'
+    );
+
+    media.close();
+  } finally {
+    await sfu.close();
+  }
+});
+
 test('um transporte nasce com candidatos anunciando o endereço configurado', async () => {
   const sfu = await createSfu(CONFIG);
 

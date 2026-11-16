@@ -27,9 +27,21 @@ import { createWorker, getSupportedRtpCapabilities } from 'mediasoup';
 const START_BITRATE_KBPS = 4000;
 
 /**
- * VP9 primeiro por render bem melhor que VP8 em conteúdo de tela na mesma
- * banda. Opus estéreo a 48 kHz casa com o que o capturador nativo entrega, o
- * que evita reamostragem no caminho.
+ * O cardápio de codecs. Quem escolhe qual usar é o navegador de quem transmite
+ * (ver `pickCodec` em capture.js), conforme o que a máquina dele codifica em
+ * hardware.
+ *
+ * VP9 é o **perfil 0**, o de 8 bits. Antes era o perfil 2 (10 bits), e como o
+ * mediasoup-client casa o perfil do VP9 de forma estrita, o Chrome era obrigado
+ * a codificar VP9 de 10 bits em software — 1440p60 assim trava qualquer CPU, e
+ * o navegador derrubava resolução e quadros com banda sobrando.
+ *
+ * H.264 e AV1 entram porque são o que as placas de vídeo codificam em hardware
+ * (NVENC, Quick Sync, AMF). O `level-asymmetry-allowed` deixa cada lado mandar
+ * acima do nível anunciado; sem ele o 3.1 do `42e01f` vira teto de 720p30.
+ *
+ * Opus estéreo a 48 kHz casa com o que o capturador nativo entrega, o que evita
+ * reamostragem no caminho.
  */
 const MEDIA_CODECS = [
   {
@@ -43,13 +55,7 @@ const MEDIA_CODECS = [
     kind: 'video',
     mimeType: 'video/VP9',
     clockRate: 90000,
-    parameters: { 'profile-id': 2, 'x-google-start-bitrate': START_BITRATE_KBPS },
-  },
-  {
-    kind: 'video',
-    mimeType: 'video/VP8',
-    clockRate: 90000,
-    parameters: { 'x-google-start-bitrate': START_BITRATE_KBPS },
+    parameters: { 'profile-id': 0, 'x-google-start-bitrate': START_BITRATE_KBPS },
   },
   {
     kind: 'video',
@@ -58,8 +64,32 @@ const MEDIA_CODECS = [
     parameters: {
       'packetization-mode': 1,
       'profile-level-id': '42e01f',
+      'level-asymmetry-allowed': 1,
       'x-google-start-bitrate': START_BITRATE_KBPS,
     },
+  },
+  {
+    kind: 'video',
+    mimeType: 'video/H264',
+    clockRate: 90000,
+    parameters: {
+      'packetization-mode': 1,
+      'profile-level-id': '4d0032',
+      'level-asymmetry-allowed': 1,
+      'x-google-start-bitrate': START_BITRATE_KBPS,
+    },
+  },
+  {
+    kind: 'video',
+    mimeType: 'video/AV1',
+    clockRate: 90000,
+    parameters: { 'x-google-start-bitrate': START_BITRATE_KBPS },
+  },
+  {
+    kind: 'video',
+    mimeType: 'video/VP8',
+    clockRate: 90000,
+    parameters: { 'x-google-start-bitrate': START_BITRATE_KBPS },
   },
 ];
 

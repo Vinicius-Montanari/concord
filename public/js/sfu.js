@@ -118,23 +118,32 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
     return recvTransportPromise;
   }
 
-  async function produce(slot, track, encodings) {
+  async function produce(slot, track, encodings, codec = null) {
     if (!track) return;
 
     const transport = await ensureSendTransport();
 
     // Trocar a trilha de uma posição que já produz é mais barato que refazer o
-    // produtor: não renegocia nada e o outro lado nem percebe.
+    // produtor: não renegocia nada e o outro lado nem percebe. Trocar de codec
+    // não tem esse atalho — aí o produtor é refeito, e quem assiste recebe a
+    // trilha nova como recebe qualquer outra.
     const existing = producers.get(slot);
     if (existing && !existing.closed) {
-      await existing.replaceTrack({ track });
-      return;
+      if (!codec || sameCodec(existing.appData.codec, codec)) {
+        await existing.replaceTrack({ track });
+        return;
+      }
+      await stopProducing(slot);
     }
 
     const producer = await transport.produce({
       track,
-      appData: { slot },
+      // Quem para a captura é a sala (stopStream). Deixar o produtor parar a
+      // trilha ao fechar mataria a tela no meio de uma troca de codec.
+      stopTracks: false,
+      appData: { slot, codec },
       ...(encodings ? { encodings } : {}),
+      ...(codec ? { codec } : {}),
     });
 
     producers.set(slot, producer);
@@ -209,6 +218,12 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
       streams.delete(peerId);
     },
 
+    /** Os codecs de vídeo que este navegador e o servidor têm em comum. */
+    async videoCodecs() {
+      await ensureLoaded();
+      return device.rtpCapabilities.codecs.filter((codec) => codec.kind === 'video');
+    },
+
     streamsOf(peerId) {
       return streamsFor(peerId);
     },
@@ -223,7 +238,7 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
       const [video] = stream.getVideoTracks();
       const [audio] = stream.getAudioTracks();
 
-      await produce(SLOTS.SCREEN_VIDEO, video, encodingsFor(quality));
+      await produce(SLOTS.SCREEN_VIDEO, video, encodingsFor(quality), quality?.codec ?? null);
       await produce(SLOTS.SCREEN_AUDIO, audio);
     },
 
@@ -286,6 +301,14 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
       loadPromise = null;
     },
   };
+}
+
+function sameCodec(a, b) {
+  if (!a || !b) return a === b;
+  return (
+    a.mimeType.toLowerCase() === b.mimeType.toLowerCase() &&
+    JSON.stringify(a.parameters ?? {}) === JSON.stringify(b.parameters ?? {})
+  );
 }
 
 /** O teto escolhido vira a codificação única do produtor de tela. */
