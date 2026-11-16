@@ -50,11 +50,119 @@ export const PRIORITIES = {
   },
 };
 
+/**
+ * O codec da transmissão de tela.
+ *
+ * Em "Auto" o Concord pergunta ao navegador o que esta máquina codifica em
+ * **hardware** e usa isso. É a diferença entre a placa de vídeo codificar
+ * 1440p60 sem esforço e o processador engasgar — o "travado pela CPU" que faz
+ * o navegador derrubar resolução e quadros com banda sobrando.
+ */
+export const CODECS = {
+  auto: { label: 'Codec auto', mime: null },
+  h264: { label: 'H.264', mime: 'video/h264', contentType: 'video/H264' },
+  vp9: { label: 'VP9', mime: 'video/vp9', contentType: 'video/VP9' },
+  av1: { label: 'AV1', mime: 'video/av1', contentType: 'video/AV1' },
+  vp8: { label: 'VP8', mime: 'video/vp8', contentType: 'video/VP8' },
+};
+
+/**
+ * Ordem de preferência do "Auto" entre os que a máquina codifica em hardware.
+ *
+ * H.264 vem primeiro porque **todo mundo decodifica H.264 em hardware** — quem
+ * assiste também paga a conta, e AV1 decodificado em software numa máquina
+ * fraca reintroduz o engasgo, só que do outro lado. Sem hardware nenhum, H.264
+ * ainda é o mais leve de codificar em software.
+ */
+const AUTO_ORDER = ['h264', 'vp9', 'av1'];
+const FALLBACK_ORDER = ['h264', 'vp9', 'vp8'];
+
+function findCodec(key, deviceCodecs) {
+  const mime = CODECS[key]?.mime;
+  if (!mime) return null;
+
+  const matches = deviceCodecs.filter(
+    (codec) => codec.kind === 'video' && codec.mimeType.toLowerCase() === mime
+  );
+  if (key !== 'h264') return matches[0] ?? null;
+
+  // Baseline restrito é o perfil que todo codificador de hardware aceita.
+  return (
+    matches.find((codec) => /^42e0/i.test(codec.parameters?.['profile-level-id'] ?? '')) ??
+    matches[0] ??
+    null
+  );
+}
+
+/**
+ * Escolhe o codec do produtor de tela.
+ *
+ * @param {string} choice — chave de CODECS
+ * @param {object[]} deviceCodecs — `device.rtpCapabilities.codecs`
+ * @param {Set<string>} hardware — chaves que a máquina codifica em hardware
+ * @returns o codec a passar ao `produce`, ou `null` para o padrão do servidor
+ */
+export function pickCodec(choice, deviceCodecs, hardware) {
+  if (choice && choice !== 'auto') {
+    const explicit = findCodec(choice, deviceCodecs);
+    if (explicit) return explicit;
+  }
+
+  for (const key of AUTO_ORDER) {
+    if (!hardware.has(key)) continue;
+    const codec = findCodec(key, deviceCodecs);
+    if (codec) return codec;
+  }
+
+  for (const key of FALLBACK_ORDER) {
+    const codec = findCodec(key, deviceCodecs);
+    if (codec) return codec;
+  }
+
+  return null;
+}
+
+/**
+ * Quais codecs esta máquina codifica em hardware, no tamanho e quadros reais.
+ *
+ * `powerEfficient` é como o navegador diz "tenho codificador de hardware para
+ * isto". Navegador sem a API devolve o conjunto vazio, e o "Auto" cai na ordem
+ * de software.
+ */
+export async function probeHardwareCodecs({ width, height, frameRate, bitrate }) {
+  const hardware = new Set();
+  const encodingInfo = navigator.mediaCapabilities?.encodingInfo;
+  if (typeof encodingInfo !== 'function') return hardware;
+
+  await Promise.all(
+    AUTO_ORDER.map(async (key) => {
+      try {
+        const info = await navigator.mediaCapabilities.encodingInfo({
+          type: 'webrtc',
+          video: {
+            contentType: CODECS[key].contentType,
+            width: width || 1920,
+            height: height || 1080,
+            framerate: frameRate || 60,
+            bitrate: bitrate || 8_000_000,
+          },
+        });
+        if (info.supported && info.powerEfficient) hardware.add(key);
+      } catch {
+        /* Configuração recusada: conta como sem hardware. */
+      }
+    })
+  );
+
+  return hardware;
+}
+
 export const DEFAULTS = {
   resolution: '1080p',
   frameRate: 60,
   bitrateMbps: 8,
   priority: 'motion',
+  codec: 'auto',
 };
 
 export function canShareScreen() {
