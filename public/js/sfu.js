@@ -48,6 +48,8 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
   let recvTransportPromise = null;
   let loadPromise = null;
   let closed = false;
+  // O que a tela está produzindo agora, para poder refazer o codificador.
+  let screenNow = null;
 
   function streamsFor(peerId) {
     let entry = streams.get(peerId);
@@ -230,6 +232,7 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
 
     async setScreen(stream, quality) {
       if (!stream) {
+        screenNow = null;
         await stopProducing(SLOTS.SCREEN_VIDEO);
         await stopProducing(SLOTS.SCREEN_AUDIO);
         return;
@@ -238,8 +241,26 @@ export function createSfuClient({ request, onTrack, onTrackGone, onState }) {
       const [video] = stream.getVideoTracks();
       const [audio] = stream.getAudioTracks();
 
+      screenNow = { video, quality };
       await produce(SLOTS.SCREEN_VIDEO, video, encodingsFor(quality), quality?.codec ?? null);
       await produce(SLOTS.SCREEN_AUDIO, audio);
+    },
+
+    /**
+     * Refaz o codificador da tela, com a mesma trilha e o mesmo codec.
+     *
+     * Quando o codificador da placa de vídeo falha no meio da transmissão (o
+     * jogo apertando a placa, por exemplo), o navegador passa a codificar na
+     * CPU e não volta mais sozinho. Um produtor novo é um codificador novo, que
+     * tenta a placa de novo. Quem assiste recebe a trilha nova como qualquer
+     * outra, com uma piscada.
+     */
+    async restartScreenVideo() {
+      if (!screenNow) return false;
+      const { video, quality } = screenNow;
+      await stopProducing(SLOTS.SCREEN_VIDEO);
+      await produce(SLOTS.SCREEN_VIDEO, video, encodingsFor(quality), quality?.codec ?? null);
+      return true;
     },
 
     async setCamera(stream) {

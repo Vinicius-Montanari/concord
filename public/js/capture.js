@@ -481,3 +481,40 @@ export function recommendedBitrateMbps(resolutionKey, frameRate, medida = null) 
     Math.abs(atual - bruto) < Math.abs(melhor - bruto) ? atual : melhor
   );
 }
+
+/* ------------------------------------------------- vigia do codificador */
+
+const ENCODER_RETRIES = 3;
+const ENCODER_RETRY_GAP_MS = 20_000;
+
+/**
+ * Começa a vigiar o codificador da tela, se ela começou na placa de vídeo.
+ *
+ * O codificador da placa pode falhar no meio da transmissão — o jogo
+ * apertando a placa, por exemplo — e o navegador passa a codificar na CPU sem
+ * avisar e sem voltar. É o "travado pela CPU" que derruba o FPS do jogo.
+ */
+export function createEncoderWatch(codec, now = Date.now()) {
+  const placa = /^64/.test(codec?.parameters?.['profile-level-id'] ?? '');
+  return placa ? { tentativas: 0, ultima: now, avisou: false } : null;
+}
+
+/**
+ * O que fazer com a amostra de estatística da própria transmissão.
+ *
+ * @returns {{ acao: 'nada'|'refazer'|'avisar', primeira?: boolean, watch: object|null }}
+ *   'refazer' pede um codificador novo (que tenta a placa de novo), até 3
+ *   vezes com 20 s entre elas; esgotadas, 'avisar' uma vez e parar.
+ */
+export function decideEncoder(watch, sample, now = Date.now()) {
+  if (!watch || sample?.hardware !== false) return { acao: 'nada', watch };
+  if (now - watch.ultima < ENCODER_RETRY_GAP_MS) return { acao: 'nada', watch };
+
+  if (watch.tentativas < ENCODER_RETRIES) {
+    const proximo = { ...watch, tentativas: watch.tentativas + 1, ultima: now };
+    return { acao: 'refazer', primeira: watch.tentativas === 0, watch: proximo };
+  }
+
+  if (!watch.avisou) return { acao: 'avisar', watch: { ...watch, avisou: true } };
+  return { acao: 'nada', watch };
+}
