@@ -121,7 +121,7 @@ servidor.
    seletor do navegador aparece para escolher qual tela, janela ou aba — esse
    é obrigatório e nenhuma página pode substituí-lo.
 
-### Os cinco controles
+### Os três controles
 
 Nada aqui é clamped: o valor escolhido vai literalmente para o codificador.
 
@@ -130,22 +130,19 @@ Nada aqui é clamped: o valor escolhido vai literalmente para o codificador.
 | Resolução | Original, 4K, 1440p, 1080p, 720p, 480p | 1080p |
 | Quadros | 120, 60, 30, 24, 15 fps | 60 fps |
 | Bitrate | Auto, de 2 a 80 Mb/s | 8 Mb/s |
-| Prioridade | Fluidez ou Nitidez | Fluidez |
-| Codec | Auto, H.264, VP9, AV1, VP8 | Auto |
 
-**Prioridade** decide o que cai quando a rede não sustenta o que foi pedido:
-*Fluidez* segura os quadros e deixa a resolução encolher; *Nitidez* faz o
-contrário. É escolha separada dos fps — dá para querer 60 fps e ainda assim
-preferir que a nitidez caia por último.
+O resto é fixo, de propósito:
 
-**Codec em Auto** pergunta ao navegador o que a sua máquina codifica em
-**hardware** (placa de vídeo) naquele tamanho e taxa de quadros, e usa isso:
-H.264 primeiro, porque quem assiste também o decodifica em hardware, depois VP9
-e AV1. Sem hardware, fica o H.264, o mais leve em software. O cabeçalho do seu
-tile mostra o codec no ar e se ele é `(hardware)` ou `(software)`. Se aparecer
-*software* junto de **travado pela CPU**, troque o codec à mão.
+- **Codec: sempre na placa de vídeo.** O Concord pergunta ao navegador se ele
+  sabe enviar H.264 *High*, o que só acontece quando existe codificador de
+  hardware — NVENC na NVIDIA, AMF na AMD, Quick Sync na Intel. Havendo, é ele.
+  Sem placa que codifique (alguns notebooks e PCs antigos), cai para o H.264 em
+  software. O cabeçalho do seu tile mostra o codec no ar e se ele é
+  `(hardware)` ou `(software)`.
+- **Prioridade: fluidez.** Se a rede não sustentar o pedido, os quadros se
+  mantêm e a nitidez cai primeiro.
 
-Até a versão anterior o servidor só oferecia **VP9 perfil 2** (10 bits). Como o
+Até a versão de agosto o servidor só oferecia **VP9 perfil 2** (10 bits). Como o
 perfil do VP9 é casado de forma estrita, o Chrome era obrigado a codificar VP9
 de 10 bits em software. Em 1440p60 isso esgota a CPU, e o navegador derrubava
 resolução e quadros mesmo com banda sobrando.
@@ -277,7 +274,7 @@ checklist:
 - [ ] Parar pela barra nativa do navegador atualiza o botão e some o tile.
 - [ ] Trocar resolução, fps ou bitrate no ar muda o cabeçalho do tile sem reabrir o seletor.
 - [ ] Bitrate em "Auto" continua transmitindo.
-- [ ] Trocar o codec no ar troca o nome no cabeçalho do tile e a imagem continua na outra janela.
+- [ ] O cabeçalho do tile de quem transmite mostra `H264 (hardware)` numa máquina com placa de vídeo.
 - [ ] Câmera liga e desliga, e aparece na fita do canto.
 - [ ] Sair e voltar remonta tudo.
 - [ ] Com `MAX_PEERS_PER_ROOM=1`, a segunda pessoa vê "Sala cheia".

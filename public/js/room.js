@@ -20,7 +20,6 @@ import {
 } from './native.js';
 import {
   BITRATES,
-  CODECS,
   CaptureCancelled,
   DEFAULTS,
   FRAME_RATES,
@@ -69,8 +68,6 @@ const dom = {
   resolution: document.getElementById('resolution'),
   framerate: document.getElementById('framerate'),
   bitrate: document.getElementById('bitrate'),
-  priority: document.getElementById('priority'),
-  codec: document.getElementById('codec'),
   camera: document.getElementById('camera'),
   picker: document.getElementById('picker'),
   pickerOptions: document.getElementById('picker-options'),
@@ -145,29 +142,23 @@ function buildControls() {
     BITRATES.map((mbps) => [mbps === null ? 'auto' : String(mbps), formatBitrate(mbps)]),
     escolhas.bitrateMbps === null ? 'auto' : escolhas.bitrateMbps
   );
-  fillSelect(
-    dom.priority,
-    Object.entries(PRIORITIES).map(([key, p]) => [key, p.label]),
-    escolhas.priority
-  );
-  fillSelect(
-    dom.codec,
-    Object.entries(CODECS).map(([key, c]) => [key, c.label]),
-    CODECS[escolhas.codec] ? escolhas.codec : DEFAULTS.codec
-  );
 }
 
 function currentBitrateMbps() {
   return dom.bitrate.value === 'auto' ? null : Number(dom.bitrate.value);
 }
 
+/**
+ * Prioridade e codec não são escolha de ninguém: a prioridade é sempre fluidez
+ * (segura os quadros, a nitidez cai primeiro se a rede apertar) e o codec é
+ * sempre o que a placa de vídeo codifica.
+ */
 function currentChoices() {
   return {
     resolution: dom.resolution.value,
     frameRate: Number(dom.framerate.value),
     bitrateMbps: currentBitrateMbps(),
-    priority: dom.priority.value,
-    codec: dom.codec.value,
+    priority: DEFAULTS.priority,
   };
 }
 
@@ -180,7 +171,7 @@ function rememberChoices() {
 }
 
 function currentQuality() {
-  const priority = PRIORITIES[dom.priority.value] ?? PRIORITIES[DEFAULTS.priority];
+  const priority = PRIORITIES[DEFAULTS.priority];
   const mbps = currentBitrateMbps();
 
   return {
@@ -208,7 +199,7 @@ async function screenCodec() {
     bitrate: currentQuality().maxBitrate ?? undefined,
   });
 
-  const codec = pickCodec(choices.codec, await sfu.videoCodecs(), hardware);
+  const codec = pickCodec('auto', await sfu.videoCodecs(), hardware);
   console.info(
     `[concord] codec da tela: ${codec?.mimeType ?? 'padrão do servidor'}`,
     `(hardware: ${[...hardware].join(', ') || 'nenhum'})`
@@ -418,8 +409,7 @@ async function applyChoices() {
     ui.toast('A fonte não aceitou esse formato. O bitrate foi ajustado assim mesmo.', 'warn');
   }
 
-  // Mesma trilha: se o codec não mudou, isto é só um replaceTrack sem custo.
-  await sfu.setScreen(screenStream, { ...currentQuality(), codec: await screenCodec() });
+  // O codec é decidido uma vez, ao começar a transmitir; aqui só muda o teto.
   await sfu.applyQuality(currentQuality());
 }
 
@@ -555,12 +545,11 @@ async function buildAudioSources() {
 }
 
 function openPicker() {
-  const { resolution, frameRate, bitrateMbps, priority } = currentChoices();
+  const { resolution, frameRate, bitrateMbps } = currentChoices();
   dom.pickerQuality.textContent = [
     RESOLUTIONS[resolution]?.label ?? resolution,
     `${frameRate} fps`,
     formatBitrate(bitrateMbps),
-    PRIORITIES[priority]?.label ?? priority,
   ].join(' · ');
 
   dom.picker.hidden = false;
@@ -795,7 +784,7 @@ document.addEventListener('keydown', (event) => {
 });
 dom.camera.addEventListener('click', toggleCamera);
 
-for (const control of [dom.resolution, dom.framerate, dom.bitrate, dom.priority, dom.codec]) {
+for (const control of [dom.resolution, dom.framerate, dom.bitrate]) {
   control.addEventListener('change', applyChoices);
 }
 
