@@ -191,6 +191,15 @@ export function createRoomRegistry({ maxPeersPerRoom = 5, onRoomEmpty = null } =
       return true;
     },
 
+    /** Salas com gente agora, para a busca de salas. Sem apelido de ninguém. */
+    listRooms() {
+      return [...rooms.entries()].map(([id, room]) => ({
+        id,
+        people: room.size,
+        sharing: [...room.values()].filter((peer) => peer.sharing).length,
+      }));
+    },
+
     peersIn(roomId) {
       const room = rooms.get(roomId);
       return room ? [...room.values()].map(publicView) : [];

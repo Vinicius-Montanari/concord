@@ -216,3 +216,20 @@ test('o apelido é higienizado na entrada, não só na exibição', () => {
 
   assert.equal(registry.peersIn('sala').find((p) => p.id === 'bbb').nick, 'Bob');
 });
+
+test('a lista de salas conta gente e transmissões, sem expor apelidos', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+  registry.join({ roomId: 'cs', nick: 'Ana', id: 'a', send: () => {} });
+  registry.join({ roomId: 'cs', nick: 'Bia', id: 'b', send: () => {} });
+  registry.join({ roomId: 'lol', nick: 'Caio', id: 'c', send: () => {} });
+  registry.setState('a', { sharing: true, cam: false });
+
+  const salas = registry.listRooms().sort((x, y) => x.id.localeCompare(y.id));
+  assert.deepEqual(salas, [
+    { id: 'cs', people: 2, sharing: 1 },
+    { id: 'lol', people: 1, sharing: 0 },
+  ]);
+
+  registry.leave('c');
+  assert.deepEqual(registry.listRooms().map((sala) => sala.id), ['cs']);
+});

@@ -7,6 +7,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 class ConfigError extends Error {
   constructor(message) {
@@ -124,6 +125,16 @@ export function loadConfig(env = process.env) {
     port: positiveInt(env, 'PORT', 3000),
     maxPeersPerRoom: positiveInt(env, 'MAX_PEERS_PER_ROOM', 5),
     sessionTtlDays: positiveInt(env, 'SESSION_TTL_DAYS', 7),
+    // Quanto dura o login de quem marca "manter conectado". Se renova sozinho
+    // enquanto a pessoa usa, então na prática só expira depois de um ano parado.
+    rememberTtlDays: positiveInt(env, 'REMEMBER_TTL_DAYS', 365),
+
+    // Onde ficam os instaladores do app desktop e o latest.yml que o app
+    // consulta. Precisa ser um volume no Easypanel, senão cada deploy apaga.
+    desktopReleasesDir: path.resolve((env.DESKTOP_RELEASES_DIR ?? '').trim() || 'releases'),
+    // Sem token, publicar fica desligado: ninguém sobe instalador nenhum.
+    desktopUploadToken: (env.DESKTOP_UPLOAD_TOKEN ?? '').trim(),
+    desktopMaxUploadMb: positiveInt(env, 'DESKTOP_MAX_UPLOAD_MB', 400),
     stunUrls: list(env, 'STUN_URLS', ['stun:stun.l.google.com:19302']),
     turnUrl,
     turnUsername,
@@ -162,6 +173,15 @@ export function loadConfig(env = process.env) {
   config.announcedIp = announcedIp || '127.0.0.1';
 
   config.iceServers = buildIceServers(config);
+
+  // Token curto demais vira senha adivinhável para publicar um instalador no
+  // PC de todo mundo. Melhor recusar o boot do que aceitar.
+  if (config.desktopUploadToken && config.desktopUploadToken.length < 24) {
+    throw new ConfigError(
+      'DESKTOP_UPLOAD_TOKEN precisa ter pelo menos 24 caracteres. Gere com: ' +
+        `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+    );
+  }
 
   return Object.freeze(config);
 }

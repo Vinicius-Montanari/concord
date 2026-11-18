@@ -120,3 +120,14 @@ test('a configuração é congelada contra alteração acidental em runtime', ()
     config.accessPassword = 'outra';
   }, TypeError);
 });
+
+test('token de publicação do app curto demais impede o boot', () => {
+  // Quem tem o token sobe um instalador no PC de todo mundo.
+  assert.throws(() => loadConfig({ ...MINIMO, DESKTOP_UPLOAD_TOKEN: 'curto' }), ConfigError);
+  assert.equal(loadConfig(MINIMO).desktopUploadToken, '');
+  assert.equal(loadConfig({ ...MINIMO, DESKTOP_UPLOAD_TOKEN: 'x'.repeat(32) }).desktopUploadToken.length, 32);
+});
+
+test('o login lembrado dura um ano por padrão', () => {
+  assert.equal(loadConfig(MINIMO).rememberTtlDays, 365);
+});

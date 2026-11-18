@@ -1093,3 +1093,41 @@ select.field {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ------------------------------------------------------- manter conectado */
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-mute);
+  cursor: pointer;
+  user-select: none;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--text);
+}
+
+/* ---------------------------------------------------------- busca de sala */
+
+.roomsearch {
+  display: flex;
+  min-width: 0;
+}
+
+.roomsearch__input {
+  width: 200px;
+  height: 32px;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .roomsearch__input {
+    width: 140px;
+  }
+}

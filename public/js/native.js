@@ -101,6 +101,29 @@ export async function createAppAudioTrack() {
   return track;
 }
 
+/** O app desktop desta pessoa sabe procurar versão nova? */
+export function canCheckUpdates() {
+  return typeof bridge?.checkForUpdates === 'function';
+}
+
+/**
+ * Pede ao app que procure versão nova agora.
+ *
+ * Devolve `{ status, version, message }`, onde `status` é `'atualizado'`,
+ * `'baixando'` (o app avisa quando estiver pronta para instalar),
+ * `'pronta'`, `'indisponivel'` (rodando sem instalador, em
+ * desenvolvimento) ou `'erro'`.
+ */
+export async function checkForUpdates() {
+  if (!canCheckUpdates()) return { status: 'indisponivel' };
+
+  try {
+    return await bridge.checkForUpdates();
+  } catch (error) {
+    return { status: 'erro', message: error.message };
+  }
+}
+
 /** Desliga o capturador nativo ao fim da transmissão. */
 export async function stopAppAudio() {
   try {
