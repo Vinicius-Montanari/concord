@@ -37,12 +37,17 @@ function sign(data, secret) {
  * O payload é legível por quem tem o cookie — de propósito, não há nada
  * sigiloso nele. A assinatura é o que impede forjar validade ou id.
  */
-export function signSession(secret, { ttlDays = 7, now = Date.now(), sid = null } = {}) {
+export function signSession(
+  secret,
+  { ttlDays = 7, now = Date.now(), sid = null, remember = false } = {}
+) {
   const payload = {
     sid: sid ?? randomBytes(9).toString('base64url'),
     iat: now,
     exp: now + ttlDays * DAY_MS,
   };
+  // "Manter conectado": o cookie sobrevive a fechar o navegador e se renova.
+  if (remember) payload.rem = true;
 
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${encoded}.${sign(encoded, secret)}`;
@@ -104,14 +109,13 @@ export function parseCookies(header) {
   return jar;
 }
 
-export function sessionCookie(token, { secure, ttlDays = 7 }) {
-  const attributes = [
-    `${COOKIE_NAME}=${token}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${Math.floor(ttlDays * DAY_MS / 1000)}`,
-  ];
+/**
+ * `persistent: false` sai sem Max-Age: o navegador apaga o cookie ao fechar.
+ * É o login de computador emprestado, sem "manter conectado".
+ */
+export function sessionCookie(token, { secure, ttlDays = 7, persistent = true }) {
+  const attributes = [`${COOKIE_NAME}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (persistent) attributes.push(`Max-Age=${Math.floor((ttlDays * DAY_MS) / 1000)}`);
 
   if (secure) attributes.push('Secure');
 

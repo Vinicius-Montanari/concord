@@ -9,7 +9,15 @@ import { createSignaling } from './signaling.js';
 import { createSfuClient } from './sfu.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
-import { createAppAudioTrack, isDesktop, listApps, selectApp, stopAppAudio } from './native.js';
+import {
+  canCheckUpdates,
+  checkForUpdates,
+  createAppAudioTrack,
+  isDesktop,
+  listApps,
+  selectApp,
+  stopAppAudio,
+} from './native.js';
 import {
   BITRATES,
   CODECS,
@@ -47,6 +55,10 @@ const dom = {
   blocker: document.getElementById('blocker'),
   roomName: document.getElementById('room-name'),
   copyLink: document.getElementById('copy-link'),
+  appUpdate: document.getElementById('app-update'),
+  roomSearch: document.getElementById('room-search'),
+  roomSearchInput: document.getElementById('room-search-input'),
+  roomSearchList: document.getElementById('room-search-list'),
   connStatus: document.getElementById('conn-status'),
   people: document.getElementById('people'),
   peoplePanel: document.getElementById('people-panel'),
@@ -803,6 +815,94 @@ document.addEventListener('click', (event) => {
   dom.people.setAttribute('aria-expanded', 'false');
 });
 
+/* ------------------------------------------------------ atualização do app */
+
+const UPDATE_MESSAGES = {
+  atualizado: (r) => [`O app já está na versão mais nova${r.version ? ` (${r.version})` : ''}.`, 'info'],
+  baixando: (r) => [`Baixando a versão ${r.version ?? 'nova'}. O app avisa quando der para instalar.`, 'info'],
+  pronta: (r) => [`A versão ${r.version ?? 'nova'} está pronta: reinicie o app para instalar.`, 'info'],
+  indisponivel: () => ['Este app não se atualiza sozinho (versão de desenvolvimento).', 'warn'],
+  erro: (r) => [`Não foi possível procurar atualização: ${r.message ?? 'erro desconhecido'}.`, 'error'],
+};
+
+if (canCheckUpdates()) {
+  dom.appUpdate.hidden = false;
+
+  dom.appUpdate.addEventListener('click', async () => {
+    dom.appUpdate.disabled = true;
+    try {
+      const resultado = await checkForUpdates();
+      const montar = UPDATE_MESSAGES[resultado?.status] ?? UPDATE_MESSAGES.erro;
+      ui.toast(...montar(resultado ?? {}));
+    } finally {
+      dom.appUpdate.disabled = false;
+    }
+  });
+}
+
+/* ------------------------------------------------------------ busca de sala */
+
+const ROOM_KEY = 'concord:room';
+
+/** Mesma regra do servidor e da tela de entrada. */
+function slugify(raw) {
+  return raw.trim().toLowerCase().replace(/s+/g, '-').replace(/[^a-z0-9-_]/g, '').slice(0, 40);
+}
+
+function plural(n, um, varios) {
+  return `${n} ${n === 1 ? um : varios}`;
+}
+
+let roomsFetchedAt = 0;
+
+/** As salas com gente agora viram sugestões do campo. Pede no máximo a cada 3 s. */
+async function refreshRoomSuggestions() {
+  if (Date.now() - roomsFetchedAt < 3000) return;
+  roomsFetchedAt = Date.now();
+
+  try {
+    const response = await fetch('/api/rooms');
+    if (!response.ok) return;
+    const { rooms } = await response.json();
+
+    dom.roomSearchList.replaceChildren(
+      ...rooms
+        .filter((sala) => sala.id !== roomId)
+        .map((sala) => {
+          const option = document.createElement('option');
+          option.value = sala.id;
+          const partes = [plural(sala.people, 'pessoa', 'pessoas')];
+          if (sala.sharing > 0) partes.push(`${sala.sharing} transmitindo`);
+          option.label = partes.join(' · ');
+          return option;
+        })
+    );
+  } catch {
+    /* Sem lista: digitar o nome continua funcionando. */
+  }
+}
+
+dom.roomSearchInput.addEventListener('focus', refreshRoomSuggestions);
+dom.roomSearchInput.addEventListener('input', refreshRoomSuggestions);
+
+dom.roomSearch.addEventListener('submit', (event) => {
+  event.preventDefault();
+
+  const destino = slugify(dom.roomSearchInput.value);
+  if (!destino) {
+    ui.toast('O nome da sala precisa ter letras ou números.', 'warn');
+    return;
+  }
+  if (destino === roomId) {
+    dom.roomSearchInput.value = '';
+    return;
+  }
+
+  // Sair pela navegação fecha a transmissão e a conexão pelo beforeunload,
+  // como sair pelo botão.
+  window.location.href = `/s/${encodeURIComponent(destino)}`;
+});
+
 dom.copyLink.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(window.location.href);
@@ -818,8 +918,19 @@ window.addEventListener('beforeunload', () => {
   signaling?.close();
 });
 
-if (!roomId || !nick) {
-  window.location.href = '/';
-} else if (canShareScreen()) {
+// A sala aberta por último é para onde o Concord leva na próxima vez, venha
+// ela de um link, da busca ou da tela de entrada. Quem chega por link sem ter
+// apelido também: a tela de entrada já a mostra preenchida.
+if (roomId) {
+  try {
+    localStorage.setItem(ROOM_KEY, roomId);
+  } catch {
+    /* Sem armazenamento: só não lembra. */
+  }
+}
+
+if (!roomId || !nick) window.location.href = '/';
+
+if (roomId && nick && canShareScreen()) {
   boot();
 }

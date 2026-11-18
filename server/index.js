@@ -6,6 +6,8 @@
  */
 
 import { createServer } from 'node:http';
+import { createWriteStream, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import express from 'express';
@@ -28,7 +30,21 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, '..', 'public');
 const VIEWS_DIR = path.join(here, 'views');
 
-export function createApp(config) {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Nomes que um release do app pode ter: o latest.yml que o app consulta, o
+ * instalador e o mapa de blocos da atualização diferencial. Nada de barra,
+ * nada começando por ponto — o nome vira caminho no disco.
+ */
+const RELEASE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}.(yml|exe|blockmap)$/;
+
+/**
+ * @param {object} config
+ * @param {{ rooms?: () => Array<{id: string, people: number, sharing: number}> }} deps
+ *   `rooms` lê as salas vivas da sinalização, que nasce depois do app.
+ */
+export function createApp(config, { rooms = () => [] } = {}) {
   const app = express();
 
   // Atrás do Traefik do Easypanel, sem isto `req.ip` seria sempre o IP do
@@ -78,8 +94,27 @@ export function createApp(config) {
     });
   });
 
+  /** Emite o cookie de sessão, lembrado ou só até fechar o navegador. */
+  function issueSession(res, { remember }) {
+    const lembrar = remember === true;
+    // Cliente antigo não manda o campo e mantém o comportamento de antes.
+    const persistent = remember !== false;
+    const ttlDays = lembrar ? config.rememberTtlDays : config.sessionTtlDays;
+
+    const token = signSession(config.sessionSecret, { ttlDays, remember: lembrar });
+    res.set('Set-Cookie', sessionCookie(token, { secure: config.isProduction, ttlDays, persistent }));
+  }
+
   app.get('/api/session', (req, res) => {
-    res.json({ authenticated: Boolean(currentSession(req)) });
+    const session = currentSession(req);
+
+    // O login lembrado se renova quando passa da metade: quem usa o Concord
+    // com frequência nunca vê a tela de senha de novo.
+    if (session?.rem && session.exp - Date.now() < (config.rememberTtlDays * DAY_MS) / 2) {
+      issueSession(res, { remember: true });
+    }
+
+    res.json({ authenticated: Boolean(session) });
   });
 
   app.post('/api/login', (req, res) => {
@@ -103,11 +138,8 @@ export function createApp(config) {
 
     loginLimiter.reset(req.ip);
 
-    const token = signSession(config.sessionSecret, { ttlDays: config.sessionTtlDays });
-    res.set(
-      'Set-Cookie',
-      sessionCookie(token, { secure: config.isProduction, ttlDays: config.sessionTtlDays })
-    );
+    const remember = typeof req.body?.remember === 'boolean' ? req.body.remember : undefined;
+    issueSession(res, { remember });
     res.json({ ok: true });
   });
 
@@ -121,6 +153,101 @@ export function createApp(config) {
   app.get('/api/ice', requireAuthApi, (req, res) => {
     res.json({ iceServers: config.iceServers, maxPeers: config.maxPeersPerRoom });
   });
+
+  /** Salas com gente agora, para a busca de salas. As mais cheias primeiro. */
+  app.get('/api/rooms', requireAuthApi, (req, res) => {
+    const lista = rooms()
+      .map(({ id, people, sharing }) => ({ id, people, sharing }))
+      .sort((a, b) => b.people - a.people || a.id.localeCompare(b.id));
+    res.json({ rooms: lista });
+  });
+
+  /**
+   * Publica um arquivo de release do app desktop.
+   *
+   * Sem token configurado a rota nem existe. Com ele, o arquivo é gravado num
+   * nome temporário e só ganha o nome final quando chega inteiro: o app de
+   * ninguém baixa um instalador pela metade, e um envio que falhou deixa a
+   * versão anterior intacta.
+   */
+  app.put('/api/desktop/releases/:name', (req, res) => {
+    if (!config.desktopUploadToken) return res.status(404).json({ error: 'Não encontrado.' });
+
+    const provided = /^Bearer (.+)$/.exec(req.get('authorization') ?? '')?.[1] ?? '';
+    if (!verifyPassword(provided, config.desktopUploadToken)) {
+      return res.status(401).json({ error: 'Token inválido.' });
+    }
+
+    const name = req.params.name;
+    if (!RELEASE_NAME.test(name)) {
+      return res.status(400).json({ error: 'Nome de arquivo fora do formato de release.' });
+    }
+
+    const limit = config.desktopMaxUploadMb * 1024 * 1024;
+    const tooBig = () => {
+      // Drena o resto sem gravar: responder no meio do envio faria o cliente
+      // ver a conexão cair em vez do motivo.
+      req.resume();
+      req.on('end', () => res.status(413).json({ error: 'Arquivo grande demais.' }));
+    };
+
+    if (Number(req.get('content-length') ?? 0) > limit) return tooBig();
+
+    mkdirSync(config.desktopReleasesDir, { recursive: true });
+    const finalPath = path.join(config.desktopReleasesDir, name);
+    const tempPath = path.join(config.desktopReleasesDir, `.${name}.${randomBytes(4).toString('hex')}.part`);
+    const out = createWriteStream(tempPath);
+
+    let received = 0;
+    let failed = false;
+    const abandon = () => {
+      failed = true;
+      out.destroy();
+      rmSync(tempPath, { force: true });
+    };
+
+    req.on('data', (chunk) => {
+      if (failed) return;
+      received += chunk.length;
+      if (received > limit) {
+        abandon();
+        req.unpipe(out);
+        tooBig();
+      }
+    });
+    req.on('aborted', abandon);
+    out.on('error', () => {
+      if (failed) return;
+      abandon();
+      res.status(500).json({ error: 'Não foi possível gravar o arquivo.' });
+    });
+    out.on('finish', () => {
+      if (failed) return;
+      renameSync(tempPath, finalPath);
+      res.status(201).json({ ok: true, name, bytes: received });
+    });
+
+    req.pipe(out);
+  });
+
+  /**
+   * O app desktop pergunta aqui se há versão nova (o `latest.yml` do
+   * electron-updater) e baixa o instalador. Sem login: o app procura
+   * atualização antes de alguém digitar senha.
+   */
+  app.use(
+    '/desktop',
+    express.static(config.desktopReleasesDir, {
+      index: false,
+      dotfiles: 'ignore',
+      fallthrough: true,
+      setHeaders(res, filePath) {
+        // Consultado toda vez que o app abre; cache velho esconderia a versão nova.
+        if (filePath.endsWith('.yml')) res.set('Cache-Control', 'no-cache');
+      },
+    })
+  );
+  app.use('/desktop', (req, res) => res.status(404).json({ error: 'Nenhuma versão publicada.' }));
 
   app.use(
     express.static(PUBLIC_DIR, {
@@ -148,13 +275,15 @@ export function createApp(config) {
 }
 
 export async function startServer(config) {
-  const app = createApp(config);
+  // A sinalização nasce depois do app; a lista de salas a lê quando existir.
+  let registry = null;
+  const app = createApp(config, { rooms: () => registry?.listRooms() ?? [] });
   const httpServer = createServer(app);
 
   // O SFU sobe antes do HTTP: sem ele a sala abre e ninguém vê nada, e é
   // melhor falhar no boot do que servir uma sala quebrada.
   const sfu = await createSfu(config);
-  attachSignaling(httpServer, config, sfu);
+  ({ registry } = attachSignaling(httpServer, config, sfu));
 
   httpServer.listen(config.port, () => {
     console.log(

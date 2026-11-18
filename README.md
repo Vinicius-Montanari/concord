@@ -44,7 +44,10 @@ O desenho completo, com as decisões e os limites conhecidos, está em
    | `SESSION_SECRET` | sim | — | Assina o cookie de sessão |
    | `PORT` | não | `3000` | Porta interna do container |
    | `MAX_PEERS_PER_ROOM` | não | `5` | Teto de pessoas por sala |
-   | `SESSION_TTL_DAYS` | não | `7` | Quanto tempo o login dura |
+   | `SESSION_TTL_DAYS` | não | `7` | Quanto tempo dura o login sem "Manter conectado" |
+   | `REMEMBER_TTL_DAYS` | não | `365` | Login com "Manter conectado"; se renova enquanto a pessoa usa |
+   | `DESKTOP_UPLOAD_TOKEN` | não | — | Libera a publicação de versões do app desktop (mín. 24 caracteres) |
+   | `DESKTOP_RELEASES_DIR` | não | `/app/releases` | Onde ficam os instaladores do app |
    | `ANNOUNCED_IP` | **sim** | — | IP público do VPS, para onde a mídia trafega |
    | `MEDIA_PORT` | não | `44444` | Porta única de mídia |
 
@@ -62,7 +65,23 @@ O desenho completo, com as decisões e os limites conhecidos, está em
    diferente de *Domains* — publique `44444` como **UDP**. Sem isso a sala abre
    normalmente e nenhum vídeo aparece, que é o modo mais confuso de falhar.
 
+6. **Para o app desktop se atualizar sozinho**, monte um **volume** em
+   `/app/releases` (aba *Mounts*) e preencha `DESKTOP_UPLOAD_TOKEN`. Sem o
+   volume, cada deploy apaga as versões publicadas.
+
 O `git push` seguinte já dispara o rebuild.
+
+### Atualização do app desktop
+
+O app pergunta ao servidor, toda vez que abre, se há versão nova
+(`/desktop/latest.yml`, no formato do electron-updater). Se houver, baixa em
+segundo plano e oferece reiniciar para instalar. Dentro da sala, o botão
+**Atualizar app** faz a mesma pergunta na hora.
+
+Publicar uma versão é do lado do app: `npm run publish:update` no repositório
+`concord-desktop`, com `CONCORD_UPLOAD_TOKEN` igual ao `DESKTOP_UPLOAD_TOKEN`
+daqui. O envio vai para `PUT /api/desktop/releases/<arquivo>`; cada arquivo
+só aparece para os apps quando chega inteiro.
 
 ### O deploy pegou?
 
@@ -92,8 +111,10 @@ servidor.
 
 ## Uso
 
-1. Entrar com a senha.
-2. Escolher um apelido e um nome de sala. A URL vira `/s/<nome>`.
+1. Entrar com a senha. Com **Manter conectado** marcado, o computador não pede
+   a senha de novo — o login se renova sozinho enquanto você usa.
+2. Escolher um apelido e um nome de sala. A URL vira `/s/<nome>`. Da próxima
+   vez o Concord abre direto na última sala; **Sair** volta à escolha.
 3. Passar o link para quem vai junto. Quem tiver o link e a senha entra.
 4. **Compartilhar tela** abre a tela de transmissão do Concord, onde você
    escolhe o tipo de fonte já sabendo o que acontece com o áudio. Em seguida o
@@ -150,6 +171,11 @@ reajustar toda hora.
 
 O seu próprio tile não tem esse controle: ele já entra mudo, porque ouvir o
 próprio som em eco não serve para nada.
+
+### Trocar de sala
+
+O campo **Ir para sala…** no topo lista as salas com gente agora, com quantas
+pessoas e quantas transmissões. Digitar um nome que não existe cria a sala.
 
 ### Quem está na sala
 
@@ -224,7 +250,7 @@ npm run dev
 npm test
 ```
 
-72 testes cobrindo configuração, sessão, rate limit, salas, o handshake do
+94 testes cobrindo configuração, sessão, rate limit, salas, publicação do app, o handshake do
 WebSocket e o worker de mídia de verdade. Rodam sem navegador.
 
 Quando subir a versão do mediasoup-client, reempacote o bundle do navegador:

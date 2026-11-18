@@ -22,6 +22,21 @@
         </div>
         <button class="btn" id="copy-link" title="Copiar o link desta sala">Copiar link</button>
 
+        <!-- Trocar de sala sem passar pela tela de entrada. A lista mostra as
+             salas com gente agora; digitar um nome novo cria a sala. -->
+        <form class="roomsearch" id="room-search" role="search" autocomplete="off">
+          <input
+            class="field roomsearch__input"
+            id="room-search-input"
+            type="search"
+            maxlength="40"
+            placeholder="Ir para sala…"
+            aria-label="Buscar ou criar sala"
+            list="room-search-list"
+          />
+          <datalist id="room-search-list"></datalist>
+        </form>
+
         <div class="topbar__spacer"></div>
 
         <div class="topbar__meta">
@@ -34,7 +49,13 @@
             <div class="roster__panel" id="people-panel" hidden></div>
           </div>
 
-          <a class="btn" href="/">Sair</a>
+          <!-- Só existe dentro do app desktop: native.js o mostra quando a
+               ponte sabe procurar atualização. -->
+          <button class="btn" id="app-update" title="Procurar versão nova do app" hidden>
+            Atualizar app
+          </button>
+
+          <a class="btn" href="/?trocar">Sair</a>
         </div>
       </header>
 
@@ -111,7 +132,9 @@
     <div class="blocker" id="blocker" hidden>
       <div class="blocker__title" id="blocker-title">Erro</div>
       <p class="blocker__text" id="blocker-text"></p>
-      <a class="btn btn--primary" href="/">Voltar ao início</a>
+      <!-- ?trocar: sem ele o início levaria de volta a esta mesma sala (cheia,
+           ou que recusou a conexão), num ciclo sem saída. -->
+      <a class="btn btn--primary" href="/?trocar">Voltar ao início</a>
     </div>
 
     <script type="module" src="/js/room.js"></script>

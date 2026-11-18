@@ -20,6 +20,11 @@ COPY public/ ./public/
 ARG GIT_SHA=desconhecido
 ENV GIT_SHA=$GIT_SHA
 
+# Instaladores do app desktop e o latest.yml que ele consulta. Monte um volume
+# aqui no Easypanel (Mounts → Volume → /app/releases): sem volume, cada deploy
+# apaga o que foi publicado e o app para de achar atualização.
+RUN mkdir -p /app/releases && chown node:node /app/releases
+
 USER node
 EXPOSE 3000
 # Toda a mídia entra e sai por esta porta. Precisa estar publicada como UDP na

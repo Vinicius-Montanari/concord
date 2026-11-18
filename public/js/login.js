@@ -13,6 +13,7 @@ const stepRoom = document.getElementById('step-room');
 const passwordInput = document.getElementById('password');
 const passwordError = document.getElementById('password-error');
 const passwordSubmit = document.getElementById('password-submit');
+const rememberInput = document.getElementById('remember');
 const nickInput = document.getElementById('nick');
 const roomInput = document.getElementById('room');
 const roomError = document.getElementById('room-error');
@@ -48,11 +49,31 @@ if (!navigator.mediaDevices?.getDisplayMedia) {
   unsupported.hidden = false;
 }
 
+/**
+ * Quem já tem apelido e sala salvos vai direto para a sala de sempre.
+ *
+ * `?trocar` desliga isso: é por onde o botão "Sair" da sala volta para cá,
+ * e sem ele a pessoa nunca conseguiria escolher outra sala nem deslogar.
+ */
+function lastRoom() {
+  if (new URLSearchParams(window.location.search).has('trocar')) return null;
+
+  const nick = (localStorage.getItem(NICK_KEY) ?? '').trim();
+  const room = slugify(localStorage.getItem(ROOM_KEY) ?? '');
+  return nick && room ? room : null;
+}
+
+function enterRoomOrAsk() {
+  const room = lastRoom();
+  if (room) window.location.replace(`/s/${encodeURIComponent(room)}`);
+  else goToRoomStep();
+}
+
 // Quem volta com o cookie ainda válido pula a senha.
 fetch('/api/session')
   .then((response) => response.json())
   .then((data) => {
-    if (data.authenticated) goToRoomStep();
+    if (data.authenticated) enterRoomOrAsk();
   })
   .catch(() => {
     /* Sem sessão utilizável: o passo da senha já está na tela. */
@@ -69,11 +90,11 @@ stepPassword.addEventListener('submit', async (event) => {
     const response = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: passwordInput.value }),
+      body: JSON.stringify({ password: passwordInput.value, remember: rememberInput.checked }),
     });
 
     if (response.ok) {
-      goToRoomStep();
+      enterRoomOrAsk();
       return;
     }
 
