@@ -8,6 +8,27 @@
 
 const TOAST_MS = 6000;
 
+/** Quanto as animações de saída levam (style.css: `sai` e `toast-sai`). */
+const SAIDA_MS = 200;
+
+/**
+ * Tira um elemento da tela depois da animação de saída. Quem pede menos
+ * movimento no sistema não tem animação, e o elemento sai na hora.
+ */
+function removerSuave(no, depois = () => {}) {
+  const semMovimento = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (semMovimento) {
+    no.remove();
+    depois();
+    return;
+  }
+  no.dataset.saindo = 'true';
+  window.setTimeout(() => {
+    no.remove();
+    depois();
+  }, SAIDA_MS);
+}
+
 const ICONE_SOM =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
 const ICONE_MUDO =
@@ -198,9 +219,12 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker, peoplePa
       const tile = tiles.get(peerId);
       if (!tile) return;
 
-      tile.video.srcObject = null;
-      tile.root.remove();
+      // Sai do mapa na hora (um tile novo da mesma pessoa pode entrar já), mas
+      // o vídeo só solta a trilha quando a animação de saída termina.
       tiles.delete(peerId);
+      removerSuave(tile.root, () => {
+        tile.video.srcObject = null;
+      });
 
       if (focused === peerId) {
         focused = null;
@@ -253,9 +277,10 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker, peoplePa
       const cam = cams.get(peerId);
       if (!cam) return;
 
-      cam.video.srcObject = null;
-      cam.root.remove();
       cams.delete(peerId);
+      removerSuave(cam.root, () => {
+        cam.video.srcObject = null;
+      });
     },
 
     hasCam(peerId) {
@@ -269,7 +294,7 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker, peoplePa
       node.textContent = message;
       toasts.append(node);
 
-      window.setTimeout(() => node.remove(), TOAST_MS);
+      window.setTimeout(() => removerSuave(node), TOAST_MS);
       return node;
     },
 

@@ -10,7 +10,7 @@
    faz falta. Os dois brilhos permitidos são estáticos.
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Azeret+Mono:wght@400;500;600&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 :root {
   --void: #07080c;
@@ -25,10 +25,22 @@
   --acid-lime: #b8ff3d;
   --alert-amber: #ffb23f;
 
+  --raised-hover: #1b2030;
+  --accent-hover: #7aeeff;
   --cyan-ghost: rgba(45, 226, 255, 0.1);
   --magenta-ghost: rgba(255, 61, 139, 0.12);
+  --amber-ghost: rgba(255, 178, 63, 0.1);
+  --live-glow: rgba(255, 61, 139, 0.6);
+  --scrim: 7, 8, 12;
   --glow-cyan: 0 0 0 1px var(--neon-cyan), 0 0 18px rgba(45, 226, 255, 0.28);
   --glow-magenta: 0 0 0 1px var(--neon-magenta), 0 0 22px rgba(255, 61, 139, 0.32);
+
+  /* Movimento: curtas e só em transform/opacity, que a placa compõe sem
+     redesenhar a página. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --t-fast: 120ms;
+  --t-med: 220ms;
 
   --font-display: 'Chakra Petch', 'Segoe UI', sans-serif;
   --font-sans: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
@@ -39,6 +51,52 @@
   --radius-lg: 14px;
 
   --sidebar-w: 280px;
+}
+
+/* --------------------------------------------------------------------------
+   Tema "Padrão": o visual original do Concord — console de broadcast, âmbar
+   como destaque, vermelho de estúdio para o ao vivo, cantos quase retos. Muda
+   só cores, fontes e cantos; a estrutura é a mesma do Cyberpunk.
+   -------------------------------------------------------------------------- */
+
+:root[data-theme='padrao'] {
+  --void: #060709;
+  --surface: #0b0d10;
+  --surface-raised: #131519;
+  --raised-hover: #1a1d22;
+  --line: #24282e;
+  --line-control: #5c636e;
+  --text: #e9e6df;
+  --text-dim: #8b9099;
+  --neon-cyan: #f2a516;
+  --accent-hover: #ffb733;
+  --neon-magenta: #ff3b30;
+  --acid-lime: #35d07f;
+  --alert-amber: #f5cd7e;
+
+  --cyan-ghost: rgba(242, 165, 22, 0.12);
+  --magenta-ghost: rgba(255, 59, 48, 0.14);
+  --amber-ghost: rgba(245, 205, 126, 0.1);
+  --live-glow: rgba(255, 59, 48, 0.55);
+  --scrim: 6, 7, 9;
+  --glow-cyan: 0 0 0 1px #b97a06;
+  --glow-magenta: 0 0 0 1px var(--neon-magenta), 0 0 14px rgba(255, 59, 48, 0.25);
+
+  --font-display: 'Archivo', 'Segoe UI', sans-serif;
+  --font-sans: 'Archivo', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Azeret Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+}
+
+/* Trocar de tema desliza as cores em vez de piscar. Só durante a troca: em
+   uso normal, transição em tudo deixaria a página lenta de responder. */
+:root.trocando-tema *,
+:root.trocando-tema *::before,
+:root.trocando-tema *::after {
+  transition: background-color 280ms ease, border-color 280ms ease, color 280ms ease, box-shadow 280ms ease !important;
 }
 
 *,
@@ -146,7 +204,7 @@ svg {
 
 .tally[data-state='live'] {
   background: var(--neon-magenta);
-  box-shadow: 0 0 10px rgba(255, 61, 139, 0.6);
+  box-shadow: 0 0 10px var(--live-glow);
 }
 
 .kbd {
@@ -179,16 +237,17 @@ svg {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease,
+    box-shadow var(--t-med) ease, transform var(--t-fast) var(--ease-out);
 }
 
 .btn:hover:not(:disabled) {
   border-color: var(--text-dim);
-  background: #1b2030;
+  background: var(--raised-hover);
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 
 .btn:disabled {
@@ -210,8 +269,8 @@ svg {
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: #7aeeff;
-  border-color: #7aeeff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 /* Transmitindo, o botão vira "Parar" em magenta: a mesma cor do ao vivo. */
@@ -319,7 +378,7 @@ svg {
 
 .alert--warn {
   border-color: var(--alert-amber);
-  background: rgba(255, 178, 63, 0.1);
+  background: var(--amber-ghost);
 }
 
 .check {
@@ -912,7 +971,7 @@ svg {
   bottom: 10px;
   height: 30px;
   padding: 0 12px;
-  background: rgba(7, 8, 12, 0.82);
+  background: rgba(var(--scrim), 0.82);
   border: 1px solid var(--line-control);
   border-radius: var(--radius-sm);
   font-size: 12px;
@@ -1066,7 +1125,7 @@ svg {
   left: 0;
   overflow: hidden;
   padding: 12px 8px 4px;
-  background: linear-gradient(transparent, rgba(7, 8, 12, 0.92));
+  background: linear-gradient(transparent, rgba(var(--scrim), 0.92));
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
@@ -1196,7 +1255,7 @@ svg {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(7, 8, 12, 0.88);
+  background: rgba(var(--scrim), 0.88);
 }
 
 .picker__panel {
@@ -1376,7 +1435,7 @@ svg {
   justify-items: center;
   gap: 16px;
   padding: 32px;
-  background: rgba(7, 8, 12, 0.95);
+  background: rgba(var(--scrim), 0.95);
   text-align: center;
 }
 
@@ -1467,6 +1526,189 @@ svg {
     left: 50%;
     width: calc(100vw - 32px);
   }
+}
+
+/* --------------------------------------------------------------------------
+   Seletor de tema
+   -------------------------------------------------------------------------- */
+
+.theme {
+  display: grid;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.theme__options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.theme__option {
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background var(--t-med) var(--ease-out), color var(--t-fast) ease, transform var(--t-fast) var(--ease-out);
+}
+
+.theme__option:hover {
+  color: var(--text);
+}
+
+.theme__option:active {
+  transform: scale(0.96);
+}
+
+.theme__option[aria-pressed='true'] {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--neon-cyan);
+}
+
+/* --------------------------------------------------------------------------
+   Movimento
+
+   Curto e só em transform e opacity: a placa de vídeo compõe isso sem
+   redesenhar a página. Nada contínuo por cima do vídeo — durante a
+   transmissão cada ciclo da placa faz falta.
+   -------------------------------------------------------------------------- */
+
+/* A sala entra de uma vez só, sem cada parte chegar num tempo. */
+.shell {
+  animation: entra 280ms var(--ease-out) both;
+}
+
+@keyframes entra {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A barra de transmissão sobe do rodapé ao abrir. */
+.dock {
+  animation: dock-entra 420ms var(--ease-spring) 120ms both;
+}
+
+@keyframes dock-entra {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 18px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* Salas da barra lateral: um passo para o lado ao passar o mouse. */
+.roomitem {
+  transition: background var(--t-fast) ease, border-color var(--t-med) ease, box-shadow var(--t-med) ease,
+    transform var(--t-med) var(--ease-out);
+}
+
+.roomitem:hover:not([data-current='true']) {
+  transform: translateX(3px);
+}
+
+.roomitem:active:not([data-current='true']) {
+  transform: translateX(3px) scale(0.98);
+}
+
+/* O selo "Ao vivo" respira devagar. Fica no cabeçalho, longe do vídeo. */
+.pill-live {
+  animation: respira 2.4s ease-in-out infinite;
+}
+
+@keyframes respira {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+/* Saídas: o que some, some deslizando (ui.js espera a animação acabar). */
+.tile[data-saindo='true'],
+.cam[data-saindo='true'] {
+  animation: sai 180ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+.toast[data-saindo='true'] {
+  animation: toast-sai 200ms var(--ease-out) forwards;
+}
+
+@keyframes sai {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes toast-sai {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* O "Sem sinal" aparece com calma quando a última transmissão acaba. */
+.nosignal {
+  animation: entra 360ms ease both;
+}
+
+/* Escolha do que transmitir: o fundo escurece e o painel cresce do centro. */
+.picker {
+  animation: entra 180ms ease both;
+}
+
+.picker__panel {
+  animation: painel-entra 280ms var(--ease-spring) both;
+}
+
+@keyframes painel-entra {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.source,
+.app {
+  transition: border-color var(--t-fast) ease, box-shadow var(--t-med) ease, transform var(--t-med) var(--ease-out);
+}
+
+.source:hover,
+.app:hover {
+  transform: translateY(-2px);
+}
+
+.iconbtn {
+  transition: color var(--t-fast) ease, border-color var(--t-fast) ease, background var(--t-fast) ease,
+    transform var(--t-fast) var(--ease-out);
+}
+
+.iconbtn:active {
+  transform: scale(0.92);
 }
 
 @media (prefers-reduced-motion: reduce) {

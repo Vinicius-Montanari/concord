@@ -10,6 +10,7 @@ import { createSfuClient } from './sfu.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
 import { createRoomsSidebar } from './rooms.js';
+import { createThemeSwitch } from './theme.js';
 import {
   canCheckUpdates,
   canOpenClipSettings,
@@ -73,6 +74,7 @@ const dom = {
   recentEmpty: document.getElementById('recent-empty'),
   meNick: document.getElementById('me-nick'),
   meAvatar: document.getElementById('me-avatar'),
+  themeSwitch: document.getElementById('theme-switch'),
   roomLive: document.getElementById('room-live'),
   clipControls: document.getElementById('clip-controls'),
   clipSave: document.getElementById('clip-save'),
@@ -963,6 +965,8 @@ const ROOM_KEY = 'concord:room';
 function slugify(raw) {
   return raw.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-_]/g, '').slice(0, 40);
 }
+
+createThemeSwitch(dom.themeSwitch);
 
 dom.meNick.textContent = nick;
 dom.meAvatar.textContent = (nick.trim()[0] ?? '?').toUpperCase();
