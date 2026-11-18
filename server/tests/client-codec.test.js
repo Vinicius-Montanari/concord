@@ -173,3 +173,19 @@ test('o High só conta como hardware se o navegador sabe ENVIAR High', () => {
   assert.deepEqual([...hardwareFromSenderCodecs(soSoftware)], []);
   assert.deepEqual([...hardwareFromSenderCodecs(undefined)], []);
 });
+
+/* ------------------------------------------- dica de conteúdo da captura */
+
+import { DEFAULTS, PRIORITIES } from '../../public/js/capture.js';
+
+test('a captura de tela nunca leva a dica "motion"', () => {
+  // Com contentHint "motion" o Chrome trata a tela como vídeo de câmera e
+  // escolhe o OpenH264, em software, mesmo com o H.264 High da placa
+  // negociado — e o estimador de banda passa a acusar "travado pela rede".
+  // Medido transmitindo a janela do ARK: com "motion", OpenH264 encolhido a
+  // 1720x720; sem dica, MediaFoundation (placa) a 2580x1080, sem limite.
+  for (const [nome, perfil] of Object.entries(PRIORITIES)) {
+    assert.notEqual(perfil.contentHint, 'motion', `prioridade ${nome}`);
+  }
+  assert.equal(PRIORITIES[DEFAULTS.priority].contentHint, '');
+});
