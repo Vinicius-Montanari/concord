@@ -189,3 +189,23 @@ test('a captura de tela nunca leva a dica "motion"', () => {
   }
   assert.equal(PRIORITIES[DEFAULTS.priority].contentHint, '');
 });
+
+/* ------------------------------------------------------- bitrate em Auto */
+
+import { autoBitrateMbps, formatBitrate } from '../../public/js/capture.js';
+
+test('Auto calcula o bitrate pelo tamanho e quadros reais da captura', () => {
+  // Sem teto, o navegador começava em ~2 Mb/s e o codificador descartava
+  // quadros: 4 a 25 fps oscilando, medido com espectador na mesma máquina.
+  assert.equal(autoBitrateMbps('original', 60, { width: 3440, height: 1440 }), 20);
+  assert.equal(autoBitrateMbps('1080p', 60, { width: 1920, height: 1080 }), 8);
+  assert.equal(autoBitrateMbps('1080p', 30, null), 4);
+});
+
+test('Auto sem medida nem tamanho nominal cai num valor seguro', () => {
+  assert.equal(autoBitrateMbps('original', 60, null), 12);
+});
+
+test('Auto aparece como Auto na lista', () => {
+  assert.equal(formatBitrate(null), 'Auto');
+});

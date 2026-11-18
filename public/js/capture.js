@@ -523,3 +523,19 @@ export function decideEncoder(watch, sample, now = Date.now()) {
   if (!watch.avisou) return { acao: 'avisar', watch: { ...watch, avisou: true } };
   return { acao: 'nada', watch };
 }
+
+/** O que o Auto usa quando não sabe o tamanho (Original antes de capturar). */
+const AUTO_SEM_MEDIDA_MBPS = 12;
+
+/**
+ * O bitrate do "Auto": calculado pelo tamanho e quadros reais da captura.
+ *
+ * Antes o Auto deixava o navegador decidir, sem teto. Na captura de tela ele
+ * começava em uns 2 Mb/s e o codificador descartava quadros para caber: medido
+ * com um espectador na mesma máquina, 4 a 25 fps oscilando e imagem travando.
+ * Com um teto explícito do tamanho certo, os mesmos 3440x1440 ficaram em 55
+ * fps estáveis. O Auto passa a ser esse teto, escolhido pela conta de pixels.
+ */
+export function autoBitrateMbps(resolutionKey, frameRate, medida = null) {
+  return recommendedBitrateMbps(resolutionKey, frameRate, medida) ?? AUTO_SEM_MEDIDA_MBPS;
+}
