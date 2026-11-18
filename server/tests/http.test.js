@@ -20,7 +20,7 @@ import { COOKIE_NAME, signSession, verifySession } from '../auth.js';
 const SECRET = 'segredo-http';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-async function startApp(env = {}, { rooms = () => [] } = {}) {
+async function startApp(env = {}, { rooms = () => [], thumb = () => null } = {}) {
   const releasesDir = mkdtempSync(path.join(tmpdir(), 'concord-releases-'));
   const config = loadConfig({
     ACCESS_PASSWORD: 'abacaxi',
@@ -30,7 +30,7 @@ async function startApp(env = {}, { rooms = () => [] } = {}) {
     ...env,
   });
 
-  const server = createServer(createApp(config, { rooms }));
+  const server = createServer(createApp(config, { rooms, thumb }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -176,8 +176,8 @@ test('a lista de salas mostra quem está em cada uma, as mais cheias primeiro', 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       rooms: [
-        { id: 'cs', people: 3, sharing: 1 },
-        { id: 'lol', people: 1, sharing: 0 },
+        { id: 'cs', people: 3, sharing: 1, thumbAt: null },
+        { id: 'lol', people: 1, sharing: 0, thumbAt: null },
       ],
     });
   } finally {
@@ -283,6 +283,29 @@ test('o arquivo já publicado continua lá até o novo chegar inteiro', async ()
 
     const yml = await fetch(`${app.base}/desktop/latest.yml`);
     assert.equal(await yml.text(), 'version: 1.0.0\n');
+  } finally {
+    await app.stop();
+  }
+});
+
+/* ------------------------------------------------------- prévia das salas */
+
+test('a prévia de uma sala exige login e chega como JPEG sem cache', async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
+  const app = await startApp({}, {
+    thumb: (id) => (id === 'cs' ? { data: jpeg, at: 1 } : null),
+  });
+  try {
+    assert.equal((await fetch(`${app.base}/api/rooms/cs/thumb`)).status, 401);
+
+    const cookie = { cookie: `${COOKIE_NAME}=${signSession(SECRET)}` };
+    assert.equal((await fetch(`${app.base}/api/rooms/lol/thumb`, { headers: cookie })).status, 404);
+
+    const response = await fetch(`${app.base}/api/rooms/cs/thumb`, { headers: cookie });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/jpeg');
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), jpeg);
   } finally {
     await app.stop();
   }

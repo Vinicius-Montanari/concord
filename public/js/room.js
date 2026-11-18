@@ -9,10 +9,17 @@ import { createSignaling } from './signaling.js';
 import { createSfuClient } from './sfu.js';
 import { createUI } from './ui.js';
 import { createRateMeter, formatStats } from './stats.js';
+import { createRoomsSidebar } from './rooms.js';
 import {
   canCheckUpdates,
+  canOpenClipSettings,
+  canSaveClip,
   checkForUpdates,
+  clipStatus,
   createAppAudioTrack,
+  onClip,
+  openClipSettings,
+  saveClip,
   isDesktop,
   listApps,
   selectApp,
@@ -57,7 +64,17 @@ const dom = {
   appUpdate: document.getElementById('app-update'),
   roomSearch: document.getElementById('room-search'),
   roomSearchInput: document.getElementById('room-search-input'),
-  roomSearchList: document.getElementById('room-search-list'),
+  liveRooms: document.getElementById('live-rooms'),
+  liveEmpty: document.getElementById('live-empty'),
+  recentRooms: document.getElementById('recent-rooms'),
+  recentEmpty: document.getElementById('recent-empty'),
+  meNick: document.getElementById('me-nick'),
+  meAvatar: document.getElementById('me-avatar'),
+  roomLive: document.getElementById('room-live'),
+  clipControls: document.getElementById('clip-controls'),
+  clipSave: document.getElementById('clip-save'),
+  clipHotkey: document.getElementById('clip-hotkey'),
+  clipSettings: document.getElementById('deviant-settings'),
   connStatus: document.getElementById('conn-status'),
   people: document.getElementById('people'),
   peoplePanel: document.getElementById('people-panel'),
@@ -261,6 +278,9 @@ function refreshPeople() {
   }
 
   ui.setPeople(pessoas);
+
+  // O selo "Ao vivo" do cabeçalho: alguém nesta sala está transmitindo.
+  dom.roomLive.hidden = !pessoas.some((pessoa) => pessoa.sharing);
 }
 
 function announceState() {
@@ -281,6 +301,42 @@ function applyPeerState(peerId) {
   else ui.removeCam(peerId);
 
   refreshPeople();
+}
+
+/* ------------------------------------------------------- prévia da sala */
+
+const THUMB_EVERY_MS = 8000;
+const THUMB_WIDTH = 320;
+let thumbTimer = null;
+
+/**
+ * Manda uma miniatura do que está sendo transmitido, para a lista de salas.
+ *
+ * Sai do próprio tile de quem transmite: um quadro desenhado num canvas de
+ * 320px, em JPEG. Uns 10 KB a cada 8 s — nada perto do custo do vídeo.
+ */
+function sendThumb(video) {
+  if (!video?.videoWidth || !signaling) return;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = THUMB_WIDTH;
+  canvas.height = Math.min(200, Math.round((THUMB_WIDTH * video.videoHeight) / video.videoWidth));
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  const data = canvas.toDataURL('image/jpeg', 0.6);
+  // O servidor recusa acima de 48 KB; nem vale mandar.
+  if (data.length < 60_000) signaling.send({ t: 'thumb', data });
+}
+
+function startThumbs(video) {
+  stopThumbs();
+  window.setTimeout(() => sendThumb(video), 1500);
+  thumbTimer = window.setInterval(() => sendThumb(video), THUMB_EVERY_MS);
+}
+
+function stopThumbs() {
+  window.clearInterval(thumbTimer);
+  thumbTimer = null;
 }
 
 /* --------------------------------------------------------- compartilhamento */
@@ -336,7 +392,8 @@ async function startSharing(surface, nativo = null) {
 
   await sfu.setScreen(screenStream, { ...currentQuality(), codec: await screenCodec() });
 
-  ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
+  const meuTile = ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
+  startThumbs(meuTile.video);
 
   dom.share.dataset.active = 'true';
   dom.shareTally.dataset.state = 'live';
@@ -353,6 +410,7 @@ async function stopSharing() {
   stopStream(screenStream);
   screenStream = null;
 
+  stopThumbs();
   await stopAppAudio();
   await sfu.setScreen(null);
   ui.removeTile(SELF);
@@ -829,68 +887,102 @@ if (canCheckUpdates()) {
   });
 }
 
-/* ------------------------------------------------------------ busca de sala */
+/* ------------------------------------------------------- barra lateral */
 
 const ROOM_KEY = 'concord:room';
 
 /** Mesma regra do servidor e da tela de entrada. */
 function slugify(raw) {
-  return raw.trim().toLowerCase().replace(/s+/g, '-').replace(/[^a-z0-9-_]/g, '').slice(0, 40);
+  return raw.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-_]/g, '').slice(0, 40);
 }
 
-function plural(n, um, varios) {
-  return `${n} ${n === 1 ? um : varios}`;
+dom.meNick.textContent = nick;
+dom.meAvatar.textContent = (nick.trim()[0] ?? '?').toUpperCase();
+
+if (roomId && nick) {
+  createRoomsSidebar({
+    dom: {
+      liveList: dom.liveRooms,
+      liveEmpty: dom.liveEmpty,
+      recentList: dom.recentRooms,
+      recentEmpty: dom.recentEmpty,
+      searchForm: dom.roomSearch,
+      searchInput: dom.roomSearchInput,
+    },
+    current: roomId,
+    slugify,
+    // Sair pela navegação fecha a transmissão e a conexão pelo beforeunload,
+    // como sair pelo botão.
+    go: (destino) => {
+      window.location.href = `/s/${encodeURIComponent(destino)}`;
+    },
+  });
 }
 
-let roomsFetchedAt = 0;
+/* ------------------------------------------------------------------ Clip */
 
-/** As salas com gente agora viram sugestões do campo. Pede no máximo a cada 3 s. */
-async function refreshRoomSuggestions() {
-  if (Date.now() - roomsFetchedAt < 3000) return;
-  roomsFetchedAt = Date.now();
+const CLIP_TOAST = {
+  salvo: (e) => [`Clip salvo${e.jogo ? ` · ${e.jogo}` : ''}`, 'clip'],
+  falhou: (e) => [e.mensagem ?? 'Não foi possível salvar o clip.', 'error'],
+};
 
-  try {
-    const response = await fetch('/api/rooms');
-    if (!response.ok) return;
-    const { rooms } = await response.json();
+/** O botão mostra a tecla e diz se o Clip está ligado. */
+function paintClip(estado) {
+  if (!estado) return;
+  const ligado = Boolean(estado.ligado);
 
-    dom.roomSearchList.replaceChildren(
-      ...rooms
-        .filter((sala) => sala.id !== roomId)
-        .map((sala) => {
-          const option = document.createElement('option');
-          option.value = sala.id;
-          const partes = [plural(sala.people, 'pessoa', 'pessoas')];
-          if (sala.sharing > 0) partes.push(`${sala.sharing} transmitindo`);
-          option.label = partes.join(' · ');
-          return option;
-        })
-    );
-  } catch {
-    /* Sem lista: digitar o nome continua funcionando. */
-  }
+  dom.clipSave.dataset.state = ligado ? estado.estado : 'desligado';
+  dom.clipSave.title = ligado
+    ? `Salvar os últimos segundos${estado.jogo ? ` de ${estado.jogo}` : ' do jogo'}`
+    : 'O Clip está desligado. Clique para abrir as configurações.';
+  dom.clipHotkey.hidden = !ligado || !estado.hotkey;
+  dom.clipHotkey.textContent = estado.hotkey ?? '';
 }
 
-dom.roomSearchInput.addEventListener('focus', refreshRoomSuggestions);
-dom.roomSearchInput.addEventListener('input', refreshRoomSuggestions);
+let clipLigado = false;
 
-dom.roomSearch.addEventListener('submit', (event) => {
-  event.preventDefault();
+if (canOpenClipSettings()) {
+  dom.clipControls.hidden = false;
+  dom.clipSettings.addEventListener('click', openClipSettings);
 
-  const destino = slugify(dom.roomSearchInput.value);
-  if (!destino) {
-    ui.toast('O nome da sala precisa ter letras ou números.', 'warn');
-    return;
+  if (canSaveClip()) {
+    dom.clipSave.hidden = false;
+
+    clipStatus().then((estado) => {
+      clipLigado = Boolean(estado?.ligado);
+      paintClip(estado);
+    });
+
+    dom.clipSave.addEventListener('click', async () => {
+      // Desligado, o botão leva às configurações em vez de falhar.
+      if (!clipLigado) {
+        openClipSettings();
+        return;
+      }
+
+      dom.clipSave.disabled = true;
+      try {
+        const resultado = await saveClip();
+        // O sucesso chega também como evento 'salvo'; só a falha é dita aqui.
+        if (!resultado.ok && resultado.motivo !== 'ocupado') {
+          ui.toast(resultado.mensagem ?? 'Não foi possível salvar o clip.', 'warn');
+        }
+      } finally {
+        dom.clipSave.disabled = false;
+      }
+    });
+
+    onClip((evento) => {
+      if (evento?.tipo === 'estado') {
+        clipLigado = Boolean(evento.ligado);
+        paintClip(evento);
+        return;
+      }
+      const montar = CLIP_TOAST[evento?.tipo];
+      if (montar) ui.toast(...montar(evento));
+    });
   }
-  if (destino === roomId) {
-    dom.roomSearchInput.value = '';
-    return;
-  }
-
-  // Sair pela navegação fecha a transmissão e a conexão pelo beforeunload,
-  // como sair pelo botão.
-  window.location.href = `/s/${encodeURIComponent(destino)}`;
-});
+}
 
 dom.copyLink.addEventListener('click', async () => {
   try {

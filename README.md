@@ -169,10 +169,21 @@ reajustar toda hora.
 O seu próprio tile não tem esse controle: ele já entra mudo, porque ouvir o
 próprio som em eco não serve para nada.
 
-### Trocar de sala
+### A barra lateral: trocar de sala
 
-O campo **Ir para sala…** no topo lista as salas com gente agora, com quantas
-pessoas e quantas transmissões. Digitar um nome que não existe cria a sala.
+Tudo que é navegação mora na barra lateral; o resto da tela é só a sala.
+
+- **Agora**: as salas com gente, as mais cheias primeiro, com quantas pessoas,
+  se alguém está ao vivo e uma **prévia da tela** de quem transmite. A sala em
+  que você está fica marcada em ciano.
+- **Recentes**: as últimas 8 salas que você abriu e há quanto tempo. Ficam
+  guardadas neste aparelho; nada vai para o servidor.
+- **Buscar ou criar sala** (`Ctrl K`): filtra as duas listas enquanto você
+  digita; Enter com um nome que não existe cria a sala.
+
+A prévia é uma miniatura JPEG de 320px que o navegador de quem transmite manda
+a cada 8 s (uns 10 KB). O servidor guarda só a última de cada sala, aceita só
+de quem está transmitindo, e a apaga quando a transmissão para.
 
 ### Quem está na sala
 
@@ -226,6 +237,11 @@ No app, o áudio transmitido é **só o do programa escolhido** — a voz do Dis
 não entra junto. Isso usa a mesma API do Windows que o Discord usa, e é a razão
 de o app existir: nenhuma página consegue fazer isso.
 
+O app também grava **clips** do jogo em segundo plano. Dentro dele a barra de
+transmissão ganha o botão **Clip** (com a tecla de atalho) e o ícone das
+configurações de clip; salvar mostra o aviso verde "Clip salvo". No navegador
+esses botões não aparecem.
+
 ---
 
 ## Desenvolvimento local
@@ -247,7 +263,7 @@ npm run dev
 npm test
 ```
 
-94 testes cobrindo configuração, sessão, rate limit, salas, publicação do app, o handshake do
+105 testes cobrindo configuração, sessão, rate limit, salas, publicação do app, o handshake do
 WebSocket e o worker de mídia de verdade. Rodam sem navegador.
 
 Quando subir a versão do mediasoup-client, reempacote o bundle do navegador:
