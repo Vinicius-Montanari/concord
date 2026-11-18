@@ -33,7 +33,12 @@ export const BITRATES = [null, 2, 4, 6, 8, 12, 16, 20, 30, 50, 80];
 export const PRIORITIES = {
   motion: {
     label: 'Fluidez',
-    contentHint: 'motion',
+    // Nunca "motion". Com essa dica o Chrome trata a tela como vídeo de
+    // câmera e codifica no OpenH264, em software, mesmo com o H.264 High da
+    // placa negociado — e o estimador de banda passa a acusar "travado pela
+    // rede". Medido transmitindo um jogo: com "motion", CPU e imagem encolhida;
+    // sem dica, a placa. Quem segura os quadros é o degradationPreference.
+    contentHint: '',
     degradationPreference: 'maintain-framerate',
   },
   balanced: {
