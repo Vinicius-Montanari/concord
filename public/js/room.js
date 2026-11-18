@@ -35,6 +35,8 @@ import {
   SURFACES,
   canCaptureSystemAudio,
   canShareScreen,
+  createEncoderWatch,
+  decideEncoder,
   captureAudioInput,
   captureCamera,
   captureScreen,
@@ -113,6 +115,8 @@ let peerCount = 0;
 let signaling = null;
 let selfId = null;
 let screenStream = null;
+// A prévia da própria tela: um clone da trilha com poucos quadros por segundo.
+let previewTrack = null;
 let cameraStream = null;
 
 dom.roomName.textContent = roomId || '—';
@@ -345,6 +349,9 @@ async function startSharing(surface, nativo = null) {
   try {
     screenStream = await captureScreen({ ...currentChoices(), surface });
   } catch (error) {
+    // No app, escolher o programa já ligou o capturador de áudio dele. Sem
+    // transmissão, ele ficaria rodando à toa até o app fechar.
+    if (nativo) await stopAppAudio();
     if (error instanceof CaptureCancelled) return;
 
     ui.toast(`Não foi possível capturar a tela: ${error.message}`, 'error');
@@ -390,9 +397,16 @@ async function startSharing(surface, nativo = null) {
   // A barra nativa de "parar compartilhamento" também encerra por aqui.
   onStreamEnded(screenStream, () => stopSharing());
 
-  await sfu.setScreen(screenStream, { ...currentQuality(), codec: await screenCodec() });
+  const codec = await screenCodec();
+  await sfu.setScreen(screenStream, { ...currentQuality(), codec });
+  watchEncoder(codec);
 
-  const meuTile = ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
+  // A prévia da própria tela não precisa de 60 quadros: só serve para você se
+  // ver. Desenhar a tela inteira 60 vezes por segundo custava CPU e placa que
+  // o jogo queria. O clone tem teto próprio; a transmissão segue com os seus.
+  previewTrack = screenStream.getVideoTracks()[0].clone();
+  previewTrack.applyConstraints({ frameRate: { max: PREVIEW_FPS } }).catch(() => {});
+  const meuTile = ui.ensureTile(SELF, `${nick} (você)`, new MediaStream([previewTrack]), { muted: true });
   startThumbs(meuTile.video);
 
   dom.share.dataset.active = 'true';
@@ -409,6 +423,9 @@ async function stopSharing() {
 
   stopStream(screenStream);
   screenStream = null;
+  previewTrack?.stop();
+  previewTrack = null;
+  encoderWatch = null;
 
   stopThumbs();
   await stopAppAudio();
@@ -752,13 +769,54 @@ function handleStatus(status, detail) {
   }
 }
 
+/* ------------------------------------------------- vigia do codificador */
+
+const PREVIEW_FPS = 10;
+
+/** Ver createEncoderWatch e decideEncoder em capture.js. */
+let encoderWatch = null;
+let lastEncoder = null;
+
+function watchEncoder(codec) {
+  encoderWatch = createEncoderWatch(codec);
+  lastEncoder = null;
+}
+
+async function checkEncoder(sample) {
+  // Quem codifica fica no console: é a primeira pergunta quando o jogo engasga.
+  if (sample?.implementation && sample.implementation !== lastEncoder) {
+    lastEncoder = sample.implementation;
+    console.info(`[concord] codificador da tela: ${sample.implementation} (${sample.hardware ? 'placa' : 'CPU'})`);
+  }
+
+  const decisao = decideEncoder(encoderWatch, sample);
+  encoderWatch = decisao.watch;
+
+  if (decisao.acao === 'refazer') {
+    console.warn('[concord] a placa parou de codificar; refazendo o codificador');
+    if (decisao.primeira) {
+      ui.toast('A placa de vídeo parou de codificar a transmissão. Religando o codificador.', 'warn');
+    }
+    await sfu.restartScreenVideo();
+    await sfu.applyQuality(currentQuality());
+  } else if (decisao.acao === 'avisar') {
+    ui.toast(
+      'A transmissão está sendo codificada pela CPU: a placa recusou o codificador. ' +
+        'Baixar a resolução ou fechar outro programa que grava a tela (como o replay da NVIDIA) costuma resolver.',
+      'warn'
+    );
+  }
+}
+
 /* ------------------------------------------------------------- estatísticas */
 
 async function sampleStats() {
   if (!sfu) return;
 
   if (screenStream) {
-    ui.setTileStats(SELF, formatStats(meter(await sfu.outboundStats(), 'out')));
+    const sample = meter(await sfu.outboundStats(), 'out');
+    ui.setTileStats(SELF, formatStats(sample));
+    await checkEncoder(sample);
   }
 
   await Promise.all(
