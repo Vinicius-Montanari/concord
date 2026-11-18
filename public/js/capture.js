@@ -218,7 +218,6 @@ export const DEFAULTS = {
   frameRate: 60,
   bitrateMbps: 8,
   priority: 'motion',
-  codec: 'auto',
 };
 
 export function canShareScreen() {
