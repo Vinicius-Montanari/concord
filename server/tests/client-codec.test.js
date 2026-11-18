@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { pickCodec } from '../../public/js/capture.js';
+import { pickCodec, hardwareFromSenderCodecs } from '../../public/js/capture.js';
 import { createRateMeter, formatStats } from '../../public/js/stats.js';
 
 const VP9 = { kind: 'video', mimeType: 'video/VP9', parameters: { 'profile-id': 0 } };
@@ -22,12 +22,17 @@ const H264_MAIN = {
   mimeType: 'video/H264',
   parameters: { 'profile-level-id': '4d0032', 'packetization-mode': 1 },
 };
+const H264_HIGH = {
+  kind: 'video',
+  mimeType: 'video/H264',
+  parameters: { 'profile-level-id': '640032', 'packetization-mode': 1 },
+};
 const AV1 = { kind: 'video', mimeType: 'video/AV1', parameters: {} };
 const VP8 = { kind: 'video', mimeType: 'video/VP8', parameters: {} };
 const RTX = { kind: 'video', mimeType: 'video/rtx', parameters: { apt: 101 } };
 const OPUS = { kind: 'audio', mimeType: 'audio/opus', parameters: {} };
 
-const DEVICE = [OPUS, VP9, RTX, H264_CB, H264_MAIN, AV1, VP8];
+const DEVICE = [OPUS, VP9, RTX, H264_CB, H264_MAIN, H264_HIGH, AV1, VP8];
 
 test('escolha explícita devolve aquele codec', () => {
   assert.equal(pickCodec('vp9', DEVICE, new Set()), VP9);
@@ -132,4 +137,39 @@ test('sem saber se é hardware, mostra só o codec', () => {
 
   assert.equal(sample.hardware, null);
   assert.equal(formatStats(sample), 'AV1');
+});
+
+/* ------------------------------------------- H.264 High pela placa de vídeo */
+
+test('com codificador de hardware de H.264 High, o auto escolhe o High', () => {
+  assert.equal(pickCodec('auto', DEVICE, new Set(['h264-high'])), H264_HIGH);
+});
+
+test('o High vence até um VP9 com hardware: é o caminho medido na placa', () => {
+  assert.equal(pickCodec('auto', DEVICE, new Set(['h264-high', 'vp9'])), H264_HIGH);
+});
+
+test('sem o sinal de hardware o High nunca é escolhido, nem com H.264 pedido à mão', () => {
+  // O receptor sempre decodifica High, então ele aparece nas capacidades da
+  // sala mesmo em máquina sem codificador de hardware. Mandar High ali deixaria
+  // o navegador sem codificador nenhum para o perfil, e a tela sairia preta.
+  assert.equal(pickCodec('auto', DEVICE, new Set()), H264_CB);
+  assert.equal(pickCodec('h264', DEVICE, new Set()), H264_CB);
+});
+
+test('H.264 pedido à mão usa o High quando há hardware', () => {
+  assert.equal(pickCodec('h264', DEVICE, new Set(['h264-high'])), H264_HIGH);
+});
+
+test('o High só conta como hardware se o navegador sabe ENVIAR High', () => {
+  const envio = [
+    { mimeType: 'video/VP8' },
+    { mimeType: 'video/H264', sdpFmtpLine: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f' },
+    { mimeType: 'video/H264', sdpFmtpLine: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032' },
+  ];
+  assert.deepEqual([...hardwareFromSenderCodecs(envio)], ['h264-high']);
+
+  const soSoftware = envio.slice(0, 2);
+  assert.deepEqual([...hardwareFromSenderCodecs(soSoftware)], []);
+  assert.deepEqual([...hardwareFromSenderCodecs(undefined)], []);
 });

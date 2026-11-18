@@ -40,6 +40,12 @@ const START_BITRATE_KBPS = 4000;
  * (NVENC, Quick Sync, AMF). O `level-asymmetry-allowed` deixa cada lado mandar
  * acima do nível anunciado; sem ele o 3.1 do `42e01f` vira teto de 720p30.
  *
+ * O **High** (`640032`) é o que de fato chega à placa: no Chrome para
+ * Windows o baseline vai para o OpenH264, em software, e só o High passa pela
+ * Media Foundation. Medido numa RTX 3080 em 3440×1440: baseline ~25 fps,
+ * High ~57 fps. Quem decide usá-lo é o cliente, e só quando a máquina tem o
+ * codificador (ver `hardwareFromSenderCodecs` em capture.js).
+ *
  * Opus estéreo a 48 kHz casa com o que o capturador nativo entrega, o que evita
  * reamostragem no caminho.
  */
@@ -75,6 +81,17 @@ const MEDIA_CODECS = [
     parameters: {
       'packetization-mode': 1,
       'profile-level-id': '4d0032',
+      'level-asymmetry-allowed': 1,
+      'x-google-start-bitrate': START_BITRATE_KBPS,
+    },
+  },
+  {
+    kind: 'video',
+    mimeType: 'video/H264',
+    clockRate: 90000,
+    parameters: {
+      'packetization-mode': 1,
+      'profile-level-id': '640032',
       'level-asymmetry-allowed': 1,
       'x-google-start-bitrate': START_BITRATE_KBPS,
     },

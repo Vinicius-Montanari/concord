@@ -73,11 +73,27 @@ export const CODECS = {
  * assiste também paga a conta, e AV1 decodificado em software numa máquina
  * fraca reintroduz o engasgo, só que do outro lado. Sem hardware nenhum, H.264
  * ainda é o mais leve de codificar em software.
+ *
+ * `h264-high` é o H.264 High pela placa de vídeo, e vem antes de tudo: é o
+ * único caminho que a medição mostrou chegando de fato ao hardware no Chrome.
  */
-const AUTO_ORDER = ['h264', 'vp9', 'av1'];
+const AUTO_ORDER = ['h264-high', 'h264', 'vp9', 'av1'];
 const FALLBACK_ORDER = ['h264', 'vp9', 'vp8'];
 
-function findCodec(key, deviceCodecs) {
+const profileOf = (codec) => (codec.parameters?.['profile-level-id'] ?? '').toLowerCase();
+
+function findCodec(key, deviceCodecs, hardware = new Set()) {
+  if (key === 'h264-high') {
+    return (
+      deviceCodecs.find(
+        (codec) =>
+          codec.kind === 'video' &&
+          codec.mimeType.toLowerCase() === 'video/h264' &&
+          profileOf(codec).startsWith('64')
+      ) ?? null
+    );
+  }
+
   const mime = CODECS[key]?.mime;
   if (!mime) return null;
 
@@ -86,12 +102,45 @@ function findCodec(key, deviceCodecs) {
   );
   if (key !== 'h264') return matches[0] ?? null;
 
-  // Baseline restrito é o perfil que todo codificador de hardware aceita.
+  // Com codificador de hardware, H.264 é o High — o baseline iria para o
+  // OpenH264, em software. Sem ele, nunca o High: quem recebe sempre
+  // decodifica High, então ele aparece na sala mesmo onde ninguém o codifica,
+  // e escolhê-lo deixaria a tela preta.
+  if (hardware.has('h264-high')) {
+    const high = findCodec('h264-high', deviceCodecs);
+    if (high) return high;
+  }
+
+  // Baseline restrito é o perfil que todo codificador aceita.
   return (
-    matches.find((codec) => /^42e0/i.test(codec.parameters?.['profile-level-id'] ?? '')) ??
-    matches[0] ??
+    matches.find((codec) => profileOf(codec).startsWith('42e0')) ??
+    matches.find((codec) => !profileOf(codec).startsWith('64')) ??
     null
   );
+}
+
+/**
+ * Lê nas capacidades de **envio** do navegador quais codecs têm hardware.
+ *
+ * O Chrome só oferece H.264 High para enviar quando existe um codificador de
+ * hardware que o aceite; o codificador de software dele (OpenH264) só faz
+ * baseline. É um sinal mais confiável que o `powerEfficient` do
+ * `encodingInfo`, que respondeu "software" para tudo na máquina onde o High
+ * foi medido indo para a placa.
+ *
+ * @param {Array<{mimeType: string, sdpFmtpLine?: string}>} senderCodecs —
+ *   `RTCRtpSender.getCapabilities('video').codecs`
+ */
+export function hardwareFromSenderCodecs(senderCodecs) {
+  const hardware = new Set();
+
+  for (const codec of senderCodecs ?? []) {
+    if (codec.mimeType?.toLowerCase() !== 'video/h264') continue;
+    const profile = /profile-level-id=([0-9a-f]{6})/i.exec(codec.sdpFmtpLine ?? '')?.[1] ?? '';
+    if (profile.toLowerCase().startsWith('64')) hardware.add('h264-high');
+  }
+
+  return hardware;
 }
 
 /**
@@ -104,13 +153,13 @@ function findCodec(key, deviceCodecs) {
  */
 export function pickCodec(choice, deviceCodecs, hardware) {
   if (choice && choice !== 'auto') {
-    const explicit = findCodec(choice, deviceCodecs);
+    const explicit = findCodec(choice, deviceCodecs, hardware);
     if (explicit) return explicit;
   }
 
   for (const key of AUTO_ORDER) {
     if (!hardware.has(key)) continue;
-    const codec = findCodec(key, deviceCodecs);
+    const codec = findCodec(key, deviceCodecs, hardware);
     if (codec) return codec;
   }
 
@@ -130,12 +179,19 @@ export function pickCodec(choice, deviceCodecs, hardware) {
  * de software.
  */
 export async function probeHardwareCodecs({ width, height, frameRate, bitrate }) {
-  const hardware = new Set();
+  let senderCodecs = [];
+  try {
+    senderCodecs = RTCRtpSender.getCapabilities?.('video')?.codecs ?? [];
+  } catch {
+    /* Navegador sem a API: fica só a pergunta abaixo. */
+  }
+  const hardware = hardwareFromSenderCodecs(senderCodecs);
+
   const encodingInfo = navigator.mediaCapabilities?.encodingInfo;
   if (typeof encodingInfo !== 'function') return hardware;
 
   await Promise.all(
-    AUTO_ORDER.map(async (key) => {
+    ['h264', 'vp9', 'av1'].map(async (key) => {
       try {
         const info = await navigator.mediaCapabilities.encodingInfo({
           type: 'webrtc',
