@@ -77,6 +77,17 @@ test('há codecs com codificador de hardware comum: H.264 e AV1', async () => {
     // receber, e 1440p60 passa do teto do nível.
     assert.equal(h264.parameters['level-asymmetry-allowed'], 1);
 
+    // O High é o perfil que o Chrome entrega à placa de vídeo (Media
+    // Foundation); o baseline vai para o OpenH264, em software.
+    assert.ok(
+      codecs.some(
+        (codec) =>
+          codec.mimeType.toLowerCase() === 'video/h264' &&
+          /^64/i.test(codec.parameters['profile-level-id'] ?? '')
+      ),
+      'H.264 High deveria estar disponível'
+    );
+
     assert.ok(
       codecs.some((codec) => codec.mimeType.toLowerCase() === 'video/av1'),
       'AV1 deveria estar disponível'
