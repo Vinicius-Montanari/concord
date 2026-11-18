@@ -27,6 +27,7 @@ import {
 } from './native.js';
 import {
   BITRATES,
+  autoBitrateMbps,
   CaptureCancelled,
   DEFAULTS,
   FRAME_RATES,
@@ -191,13 +192,27 @@ function rememberChoices() {
   }
 }
 
+/** O tamanho real da captura, quando já há transmissão. */
+function capturedSize() {
+  return screenStream?.getVideoTracks()[0]?.getSettings() ?? null;
+}
+
+/**
+ * O teto de bitrate em vigor. No Auto, é calculado pelo tamanho e quadros
+ * reais (autoBitrateMbps): sem teto, o navegador derrubava o vídeo para uns
+ * 2 Mb/s e poucos quadros por segundo.
+ */
+function effectiveBitrateMbps() {
+  const escolhido = currentBitrateMbps();
+  if (escolhido !== null) return escolhido;
+  return autoBitrateMbps(dom.resolution.value, Number(dom.framerate.value), capturedSize());
+}
+
 function currentQuality() {
   const priority = PRIORITIES[DEFAULTS.priority];
-  const mbps = currentBitrateMbps();
 
   return {
-    // `null` significa sem teto: quem decide passa a ser o navegador.
-    maxBitrate: mbps === null ? null : mbps * 1_000_000,
+    maxBitrate: effectiveBitrateMbps() * 1_000_000,
     degradationPreference: priority.degradationPreference,
   };
 }
@@ -239,8 +254,8 @@ function updateHint() {
   const escolhido = currentBitrateMbps();
   const partes = [];
 
-  const upload = estimatedUploadMbps({ bitrateMbps: escolhido, camera: Boolean(cameraStream) });
-  partes.push(upload === null ? 'bitrate a cargo do navegador' : `≈ ${upload} Mb/s de upload`);
+  const upload = estimatedUploadMbps({ bitrateMbps: effectiveBitrateMbps(), camera: Boolean(cameraStream) });
+  partes.push(escolhido === null ? `Auto: ≈ ${upload} Mb/s de upload` : `≈ ${upload} Mb/s de upload`);
 
   // Transmitindo, a medida real manda: numa tela ultrawide são bem mais pixels
   // do que o nome da resolução sugere, e a conta nominal subestimaria.
