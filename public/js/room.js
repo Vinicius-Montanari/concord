@@ -467,6 +467,8 @@ async function startNativeSharing(nativo) {
       sourceId: nativo.sourceId,
       fps: currentChoices().frameRate,
       mbps: effectiveBitrateMbps(),
+      largura: RESOLUTIONS[dom.resolution.value]?.width ?? null,
+      altura: RESOLUTIONS[dom.resolution.value]?.height ?? null,
       onEvent: handleNativeEvent,
     });
   } catch (error) {
