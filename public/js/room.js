@@ -14,6 +14,9 @@ import { createThemeSwitch } from './theme.js';
 import {
   canCheckUpdates,
   canOpenClipSettings,
+  canStreamNatively,
+  createNativePreview,
+  startNativeStream,
   canSaveClip,
   checkForUpdates,
   clipStatus,
@@ -118,6 +121,9 @@ let peerCount = 0;
 let signaling = null;
 let selfId = null;
 let screenStream = null;
+// A transmissão pela placa, quando é ela que está no ar (screenStream vira só a prévia).
+let nativeStream = null;
+let nativeStats = '';
 let cameraStream = null;
 
 dom.roomName.textContent = roomId || '—';
@@ -361,6 +367,20 @@ function stopThumbs() {
 /* --------------------------------------------------------- compartilhamento */
 
 async function startSharing(surface, nativo = null) {
+  // Janela de programa com o som dele isolado: o app transmite sozinho, pela placa.
+  if (nativo?.kind === 'window' && nativo.audio === 'processo' && (await canStreamNatively())) {
+    if (await startNativeSharing(nativo)) return;
+
+    // Não deu: segue pelo navegador. O capturador de som foi desligado para o
+    // app usar o dele, então a escolha é refeita.
+    const deNovo = await selectApp(nativo.sourceId);
+    if (!deNovo.ok) {
+      ui.toast('Esse programa não está mais aberto.', 'warn');
+      return;
+    }
+    nativo = { ...nativo, ...deNovo };
+  }
+
   try {
     screenStream = await captureScreen({ ...currentChoices(), surface });
   } catch (error) {
@@ -433,12 +453,75 @@ async function startSharing(surface, nativo = null) {
   updateHint();
 }
 
+/**
+ * A transmissão pela placa: o app captura a janela e o som do programa e manda
+ * direto ao servidor. Devolve false se não deu, para cair no navegador.
+ */
+async function startNativeSharing(nativo) {
+  // O app captura o som do programa por conta própria.
+  await stopAppAudio();
+
+  try {
+    nativeStream = await startNativeStream({
+      request: (message) => signaling.request(message),
+      sourceId: nativo.sourceId,
+      fps: currentChoices().frameRate,
+      mbps: effectiveBitrateMbps(),
+      onEvent: handleNativeEvent,
+    });
+  } catch (error) {
+    nativeStream = null;
+    console.warn('[concord] a transmissão pela placa não começou; indo pelo navegador', error);
+    ui.toast('Não deu para transmitir pela placa; indo pelo navegador.', 'warn');
+    return false;
+  }
+
+  screenStream = createNativePreview(nativo.sourceId, nativo.thumbnail);
+  const meuTile = ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
+  startThumbs(meuTile.video);
+  ui.toast('Transmitindo pela placa, com o áudio só deste programa.', 'info');
+
+  dom.share.dataset.active = 'true';
+  dom.shareTally.dataset.state = 'live';
+  dom.selfTally.dataset.state = 'live';
+  dom.shareLabel.textContent = 'Parar transmissão';
+
+  announceState();
+  updateHint();
+  return true;
+}
+
+function handleNativeEvent(evento) {
+  if (evento.tipo === 'inicio') {
+    console.info(`[concord] transmissão pela placa: ${evento.codificador}, ${evento.largura}×${evento.altura}`);
+  } else if (evento.tipo === 'estado') {
+    const partes = ['H264 (placa, pelo app)'];
+    if (evento.largura && evento.altura) partes.push(`${evento.largura}×${evento.altura}`);
+    partes.push(`${Math.round(evento.fps)} fps`, `${evento.mbps.toFixed(1)} Mb/s`);
+    nativeStats = partes.join(' · ');
+  } else if (evento.tipo === 'aviso') {
+    console.warn('[concord] transmissão pela placa:', evento);
+  } else if (evento.tipo === 'parou' && nativeStream && evento.motivo !== 'parada pedida') {
+    ui.toast(
+      evento.motivo === 'janela fechou' ? 'A janela transmitida fechou.' : `A transmissão pela placa parou (${evento.motivo}).`,
+      'warn'
+    );
+    stopSharing();
+  }
+}
+
 async function stopSharing() {
   if (!screenStream) return;
+
+  const nativa = nativeStream;
+  nativeStream = null;
+  nativeStats = '';
 
   stopStream(screenStream);
   screenStream = null;
   encoderWatch = null;
+
+  if (nativa) await nativa.stop();
 
   stopThumbs();
   await stopAppAudio();
@@ -491,6 +574,11 @@ async function applyChoices() {
   updateHint();
 
   if (!screenStream) return;
+
+  if (nativeStream) {
+    ui.toast('Na transmissão pela placa, a qualidade nova vale a partir da próxima vez.', 'info');
+    return;
+  }
 
   const aceitou = await retuneScreen(screenStream, currentChoices());
   if (!aceitou) {
@@ -601,7 +689,7 @@ async function buildAppPicker() {
         return;
       }
       closePicker();
-      startSharing(null, escolha);
+      startSharing(null, { ...escolha, sourceId: app.id, kind: app.kind, thumbnail: app.thumbnail });
     });
 
     grid.append(card);
@@ -825,7 +913,9 @@ async function checkEncoder(sample) {
 async function sampleStats() {
   if (!sfu) return;
 
-  if (screenStream) {
+  if (screenStream && nativeStream) {
+    ui.setTileStats(SELF, nativeStats);
+  } else if (screenStream) {
     const sample = meter(await sfu.outboundStats(), 'out');
     ui.setTileStats(SELF, formatStats(sample));
     await checkEncoder(sample);
