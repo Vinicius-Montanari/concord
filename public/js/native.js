@@ -205,7 +205,7 @@ export async function canStreamNatively() {
  * da mídia. Se algo falhar no meio, desfaz o que fez e lança — quem chamou
  * cai para o caminho do navegador. Devolve `{ stop, hasAudio }`.
  */
-export async function startNativeStream({ request, sourceId, fps, mbps, onEvent }) {
+export async function startNativeStream({ request, sourceId, fps, mbps, largura = null, altura = null, onEvent }) {
   const produtores = [];
   const cancelar = bridge.screen.onEvent((evento) => onEvent?.(evento));
 
@@ -219,7 +219,10 @@ export async function startNativeStream({ request, sourceId, fps, mbps, onEvent 
 
   try {
     const transporte = await request({ t: 'sfu-transport', direction: 'send' });
-    const dtlsParameters = await bridge.screen.prepare(transporte, { sourceId, fps, mbps, som: true });
+    // `largura`/`altura`: a resolução escolhida, como caixa máxima. O app reduz a
+    // janela para caber, como o navegador faz; sem isso uma janela 3440x1440
+    // saía inteira e pedia mais que a internet de quem transmite aguentava.
+    const dtlsParameters = await bridge.screen.prepare(transporte, { sourceId, fps, mbps, largura, altura, som: true });
     await request({ t: 'sfu-connect', transportId: transporte.id, dtlsParameters });
     const { video, audio } = await bridge.screen.connect();
 
