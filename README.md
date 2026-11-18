@@ -8,6 +8,9 @@ som do que está sendo transmitido junto.
 Nasceu para cobrir o buraco que o Discord deixou ao tirar o screen share do
 grupo — a voz pode continuar lá, o Concord resolve tela e áudio do app.
 
+> **Vai mexer no código?** O passo a passo de como testar, publicar e conferir
+> uma atualização está em [`ATUALIZANDO.md`](ATUALIZANDO.md).
+
 ---
 
 ## Como funciona
