@@ -178,15 +178,18 @@ export function onClip(handler) {
  * e manda direto ao servidor. A sala, a pessoa e os pedidos ao servidor são os
  * mesmos — quem assiste não vê diferença nenhuma, só a imagem mais lisa.
  *
- * `localStorage['concord:transmissao']` igual a `'navegador'` força o caminho
- * antigo, para comparar ou contornar algum problema.
+ * Desligado por padrão até funcionar pela internet em janela grande:
+ * `localStorage['concord:transmissao'] = 'placa'` liga, para testar.
  */
 export async function canStreamNatively() {
   if (typeof bridge?.screen?.prepare !== 'function') return false;
+  // Desligado por padrão: em produção, numa janela 3440x1440, quem assiste
+  // recebia os pacotes mas nenhum quadro se formava. Só liga com
+  // localStorage['concord:transmissao'] = 'placa', para testar.
   try {
-    if (localStorage.getItem('concord:transmissao') === 'navegador') return false;
+    if (localStorage.getItem('concord:transmissao') !== 'placa') return false;
   } catch {
-    /* Sem armazenamento: segue o padrão. */
+    return false;
   }
   try {
     return Boolean(await bridge.screen.available());
