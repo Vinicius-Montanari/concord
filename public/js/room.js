@@ -116,8 +116,6 @@ let peerCount = 0;
 let signaling = null;
 let selfId = null;
 let screenStream = null;
-// A prévia da própria tela: um clone da trilha com poucos quadros por segundo.
-let previewTrack = null;
 let cameraStream = null;
 
 dom.roomName.textContent = roomId || '—';
@@ -416,12 +414,12 @@ async function startSharing(surface, nativo = null) {
   await sfu.setScreen(screenStream, { ...currentQuality(), codec });
   watchEncoder(codec);
 
-  // A prévia da própria tela não precisa de 60 quadros: só serve para você se
-  // ver. Desenhar a tela inteira 60 vezes por segundo custava CPU e placa que
-  // o jogo queria. O clone tem teto próprio; a transmissão segue com os seus.
-  previewTrack = screenStream.getVideoTracks()[0].clone();
-  previewTrack.applyConstraints({ frameRate: { max: PREVIEW_FPS } }).catch(() => {});
-  const meuTile = ui.ensureTile(SELF, `${nick} (você)`, new MediaStream([previewTrack]), { muted: true });
+  // A prévia mostra a transmissão como ela sai, no mesmo fps. Já foi um clone
+  // a 10 fps para aliviar o jogo, e aí quem transmitia via a própria live
+  // travando (10 quadros na tela, 50 no número do tile) enquanto quem assistia
+  // recebia lisa. Com a janela do Concord coberta pelo jogo, o Windows nem
+  // desenha a prévia.
+  const meuTile = ui.ensureTile(SELF, `${nick} (você)`, screenStream, { muted: true });
   startThumbs(meuTile.video);
 
   dom.share.dataset.active = 'true';
@@ -438,8 +436,6 @@ async function stopSharing() {
 
   stopStream(screenStream);
   screenStream = null;
-  previewTrack?.stop();
-  previewTrack = null;
   encoderWatch = null;
 
   stopThumbs();
@@ -786,7 +782,6 @@ function handleStatus(status, detail) {
 
 /* ------------------------------------------------- vigia do codificador */
 
-const PREVIEW_FPS = 10;
 
 /** Ver createEncoderWatch e decideEncoder em capture.js. */
 let encoderWatch = null;
