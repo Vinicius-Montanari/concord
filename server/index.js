@@ -23,7 +23,7 @@ import {
   verifyPassword,
   verifySession,
 } from './auth.js';
-import { attachSignaling } from './signaling.js';
+import { attachSignaling, sanitizeRoomId } from './signaling.js';
 import { createSfu } from './sfu.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -41,10 +41,13 @@ const RELEASE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}.(yml|exe|blockmap)$/;
 
 /**
  * @param {object} config
- * @param {{ rooms?: () => Array<{id: string, people: number, sharing: number}> }} deps
- *   `rooms` lê as salas vivas da sinalização, que nasce depois do app.
+ * @param {{
+ *   rooms?: () => Array<{id: string, people: number, sharing: number, thumbAt: number|null}>,
+ *   thumb?: (roomId: string) => {data: Buffer, at: number} | null,
+ * }} deps
+ *   `rooms` e `thumb` leem as salas vivas da sinalização, que nasce depois do app.
  */
-export function createApp(config, { rooms = () => [] } = {}) {
+export function createApp(config, { rooms = () => [], thumb = () => null } = {}) {
   const app = express();
 
   // Atrás do Traefik do Easypanel, sem isto `req.ip` seria sempre o IP do
@@ -157,9 +160,19 @@ export function createApp(config, { rooms = () => [] } = {}) {
   /** Salas com gente agora, para a busca de salas. As mais cheias primeiro. */
   app.get('/api/rooms', requireAuthApi, (req, res) => {
     const lista = rooms()
-      .map(({ id, people, sharing }) => ({ id, people, sharing }))
+      .map(({ id, people, sharing, thumbAt }) => ({ id, people, sharing, thumbAt: thumbAt ?? null }))
       .sort((a, b) => b.people - a.people || a.id.localeCompare(b.id));
     res.json({ rooms: lista });
+  });
+
+  /** A prévia da tela de uma sala, para o cartão na lista de salas. */
+  app.get('/api/rooms/:id/thumb', requireAuthApi, (req, res) => {
+    const atual = thumb(sanitizeRoomId(req.params.id) ?? '');
+    if (!atual) return res.status(404).json({ error: 'Sem prévia.' });
+
+    // Muda a cada poucos segundos: cache nenhum, nem no navegador nem no proxy.
+    res.set('Cache-Control', 'no-store');
+    res.type('image/jpeg').send(atual.data);
   });
 
   /**
@@ -277,7 +290,10 @@ export function createApp(config, { rooms = () => [] } = {}) {
 export async function startServer(config) {
   // A sinalização nasce depois do app; a lista de salas a lê quando existir.
   let registry = null;
-  const app = createApp(config, { rooms: () => registry?.listRooms() ?? [] });
+  const app = createApp(config, {
+    rooms: () => registry?.listRooms() ?? [],
+    thumb: (roomId) => registry?.thumbOf(roomId) ?? null,
+  });
   const httpServer = createServer(app);
 
   // O SFU sobe antes do HTTP: sem ele a sala abre e ninguém vê nada, e é

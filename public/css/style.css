@@ -1,47 +1,44 @@
 /* ==========================================================================
-   Concord — console de transmissão
+   Concord — Concord Neon
 
-   Direção: equipamento de broadcast. Superfícies quase pretas, fios de cabelo
-   em vez de bordas gordas, rótulos em versalete monoespaçado, e uma única cor
-   quente que só aparece quando algo está de fato acontecendo. A imagem é o
-   conteúdo; tudo em volta é leitura de estado.
+   O escuro é o silêncio; o neon é o sinal. A tela inteira fica em void e
+   surface, e cor só aparece para dizer algo: ciano é "você pode agir aqui",
+   magenta é "isto está ao vivo", verde-ácido é "deu certo", âmbar é aviso.
 
-   Nada de blur em área grande nem animação contínua sobre o vídeo — durante a
-   codificação em alta resolução cada ciclo de GPU faz falta.
+   Nada de blur em área grande, gradiente de fundo nem animação contínua
+   sobre o vídeo: durante a codificação em alta resolução cada ciclo de GPU
+   faz falta. Os dois brilhos permitidos são estáticos.
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Azeret+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 :root {
-  --ink-000: #060709;
-  --ink-100: #0b0d10;
-  --ink-200: #131519;
-  --ink-300: #1a1d22;
-  --ink-400: #22262c;
+  --void: #07080c;
+  --surface: #0d1017;
+  --surface-raised: #151924;
+  --line: #262c3a;
+  --line-control: #5a657a;
+  --text: #e8edf5;
+  --text-dim: #8d97aa;
+  --neon-cyan: #2de2ff;
+  --neon-magenta: #ff3d8b;
+  --acid-lime: #b8ff3d;
+  --alert-amber: #ffb23f;
 
-  --line: #24282e;
-  --line-hot: #333941;
+  --cyan-ghost: rgba(45, 226, 255, 0.1);
+  --magenta-ghost: rgba(255, 61, 139, 0.12);
+  --glow-cyan: 0 0 0 1px var(--neon-cyan), 0 0 18px rgba(45, 226, 255, 0.28);
+  --glow-magenta: 0 0 0 1px var(--neon-magenta), 0 0 22px rgba(255, 61, 139, 0.32);
 
-  --text: #e9e6df;
-  --text-dim: #8b9099;
-  --text-mute: #575d66;
+  --font-display: 'Chakra Petch', 'Segoe UI', sans-serif;
+  --font-sans: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
 
-  --amber: #f2a516;
-  --amber-deep: #b97a06;
-  --amber-ghost: rgba(242, 165, 22, 0.12);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
 
-  --live: #ff3b30;
-  --live-ghost: rgba(255, 59, 48, 0.14);
-  --good: #35d07f;
-
-  --font-ui: 'Archivo', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Azeret Mono', ui-monospace, 'Cascadia Mono', monospace;
-
-  --radius: 2px;
-  --bar-h: 56px;
-
-  /* Grão fixo. Sem animação: é textura, não efeito. */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.32'/%3E%3C/svg%3E");
+  --sidebar-w: 280px;
 }
 
 *,
@@ -57,24 +54,13 @@ body {
 
 body {
   margin: 0;
-  background: var(--ink-100);
+  background: var(--void);
   color: var(--text);
-  font-family: var(--font-ui);
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-}
-
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  background-image: var(--grain);
-  opacity: 0.035;
-  pointer-events: none;
-  z-index: 9999;
-  mix-blend-mode: overlay;
 }
 
 button,
@@ -85,13 +71,34 @@ select {
 }
 
 ::selection {
-  background: var(--amber);
-  color: var(--ink-000);
+  background: var(--neon-cyan);
+  color: var(--void);
 }
 
 :focus-visible {
-  outline: 1px solid var(--amber);
+  outline: 2px solid var(--neon-cyan);
   outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* --------------------------------------------------------------------------
@@ -99,85 +106,85 @@ select {
    -------------------------------------------------------------------------- */
 
 .label {
+  margin: 0;
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--text-mute);
+  color: var(--text-dim);
 }
 
 .readout {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
   color: var(--text-dim);
 }
 
-/* Tally: a luz vermelha do estúdio. Só pulsa quando está no ar. */
+.wordmark {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+/* Tally: a luz de estúdio. Magenta e com brilho só quando está no ar. */
 .tally {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink-400);
-  box-shadow: inset 0 0 0 1px var(--line-hot);
   flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--line-control);
 }
 
 .tally[data-state='ready'] {
-  background: var(--amber-deep);
-  box-shadow: 0 0 0 1px var(--amber-deep), 0 0 8px var(--amber-ghost);
+  background: var(--neon-cyan);
 }
 
 .tally[data-state='live'] {
-  background: var(--live);
-  box-shadow: 0 0 0 1px var(--live), 0 0 10px var(--live-ghost);
-  animation: tally-pulse 2s ease-in-out infinite;
+  background: var(--neon-magenta);
+  box-shadow: 0 0 10px rgba(255, 61, 139, 0.6);
 }
 
-@keyframes tally-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-.wordmark {
-  font-family: var(--font-ui);
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--text);
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  background: var(--ink-300);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  height: 38px;
+  padding: 0 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text);
+  text-decoration: none;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
   white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--ink-400);
-  border-color: var(--line-hot);
-  color: var(--text);
+  border-color: var(--text-dim);
+  background: #1b2030;
 }
 
 .btn:active:not(:disabled) {
@@ -185,91 +192,152 @@ select {
 }
 
 .btn:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .btn[data-active='true'] {
-  background: var(--amber-ghost);
-  border-color: var(--amber-deep);
-  color: var(--amber);
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+  background: var(--cyan-ghost);
 }
 
-.btn--live[data-active='true'] {
-  background: var(--live-ghost);
-  border-color: var(--live);
-  color: var(--live);
-}
-
+/* A ação principal da tela: ciano cheio, texto em void. */
 .btn--primary {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--ink-000);
+  background: var(--neon-cyan);
+  border-color: var(--neon-cyan);
+  color: var(--void);
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: #ffb733;
-  border-color: #ffb733;
-  color: var(--ink-000);
+  background: #7aeeff;
+  border-color: #7aeeff;
 }
 
+/* Transmitindo, o botão vira "Parar" em magenta: a mesma cor do ao vivo. */
+.btn--share[data-active='true'] {
+  background: var(--magenta-ghost);
+  border-color: var(--neon-magenta);
+  color: var(--text);
+  box-shadow: var(--glow-magenta);
+}
+
+.btn--share .tally {
+  background: var(--void);
+}
+
+.btn--share[data-active='true'] .tally {
+  background: var(--neon-magenta);
+}
+
+.iconbtn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.iconbtn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.iconbtn:hover {
+  color: var(--text);
+  border-color: var(--line-control);
+  background: var(--surface-raised);
+}
+
+/* Campo de texto da tela de entrada. */
 .field {
   width: 100%;
   height: 44px;
   padding: 0 14px;
-  background: var(--ink-000);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font-family: var(--font-mono);
-  font-size: 14px;
-  letter-spacing: 0.06em;
+  background: var(--void);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 15px;
   color: var(--text);
-  transition: border-color 120ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .field::placeholder {
-  color: var(--text-mute);
-  letter-spacing: 0.02em;
+  color: var(--text-dim);
 }
 
 .field:focus {
   outline: none;
-  border-color: var(--amber-deep);
+  border-color: var(--neon-cyan);
+  box-shadow: var(--glow-cyan);
 }
 
 .field[aria-invalid='true'] {
-  border-color: var(--live);
+  border-color: var(--neon-magenta);
 }
 
-select.field {
-  height: 36px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  background: var(--ink-300);
+.select {
+  height: 38px;
+  padding: 0 30px 0 12px;
+  background: var(--surface-raised)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238d97aa' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 12px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
+  appearance: none;
   cursor: pointer;
+}
+
+.select:hover {
+  border-color: var(--text-dim);
+}
+
+.select--wide {
+  width: 100%;
 }
 
 .alert {
   padding: 10px 12px;
-  border-left: 2px solid var(--live);
-  background: var(--live-ghost);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.55;
-  letter-spacing: 0.03em;
-  color: #ffb3ae;
+  border: 1px solid var(--neon-magenta);
+  border-radius: var(--radius-sm);
+  background: var(--magenta-ghost);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
 }
 
 .alert--warn {
-  border-left-color: var(--amber);
-  background: var(--amber-ghost);
-  color: #f5cd7e;
+  border-color: var(--alert-amber);
+  background: rgba(255, 178, 63, 0.1);
 }
 
-[hidden] {
-  display: none !important;
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--neon-cyan);
 }
 
 /* --------------------------------------------------------------------------
@@ -279,49 +347,52 @@ select.field {
 .gate {
   min-height: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
+  place-items: center;
   padding: 40px 24px;
-  background:
-    radial-gradient(120% 80% at 12% 0%, rgba(242, 165, 22, 0.05), transparent 60%),
-    radial-gradient(90% 70% at 90% 100%, rgba(255, 59, 48, 0.04), transparent 55%),
-    var(--ink-100);
+  background: var(--void);
 }
 
 .gate__panel {
-  width: min(430px, 100%);
-  margin-left: max(24px, min(12vw, 160px));
-  position: relative;
-  animation: rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  width: min(420px, 100%);
+  padding: 36px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  animation: rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .gate__head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 4px;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.gate__head .tally {
+  width: 12px;
+  height: 12px;
 }
 
 .gate__title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 34px;
   line-height: 1;
-  letter-spacing: 0.26em;
   font-weight: 700;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
 .gate__tagline {
-  margin: 0 0 34px;
+  margin: 0 0 28px;
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: var(--text-mute);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
 }
 
 .gate__step {
-  animation: rise 400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rise 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .gate__row {
@@ -337,26 +408,28 @@ select.field {
   margin-top: 20px;
 }
 
+.gate__actions .btn--primary {
+  flex: 1;
+}
+
 .gate__foot {
-  margin-top: 34px;
+  margin: 28px 0 0;
   padding-top: 16px;
   border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.7;
-  letter-spacing: 0.08em;
-  color: var(--text-mute);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-dim);
 }
 
 .gate__foot kbd {
-  font-family: inherit;
-  color: var(--text-dim);
+  font-family: var(--font-mono);
+  color: var(--text);
 }
 
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -365,75 +438,304 @@ select.field {
 }
 
 /* --------------------------------------------------------------------------
-   Sala
+   Estrutura da sala: barra lateral + a sala
    -------------------------------------------------------------------------- */
 
-.room {
-  position: relative;
+.shell {
   display: grid;
-  grid-template-rows: var(--bar-h) minmax(0, 1fr) auto;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: 100%;
-  background: var(--ink-000);
 }
 
-.topbar {
+/* ------------------------------------------------------- barra lateral */
+
+.sidebar {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 16px;
-  padding: 0 16px;
-  background: var(--ink-100);
-  border-bottom: 1px solid var(--line);
+  min-height: 0;
+  padding: 18px 14px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
 }
 
-.topbar__brand {
+.sidebar__brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 13px;
+  gap: 10px;
+  padding: 2px 6px;
 }
 
-.topbar__room {
+.roomsearch {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
-  background: var(--ink-200);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
+  height: 40px;
+  padding: 0 8px 0 10px;
+  background: var(--void);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.roomsearch:focus-within {
+  border-color: var(--neon-cyan);
+  box-shadow: var(--glow-cyan);
+}
+
+.roomsearch__icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-dim);
+}
+
+.roomsearch__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
   color: var(--text);
 }
 
-.topbar__spacer {
+.roomsearch__input::placeholder {
+  color: var(--text-dim);
+}
+
+.roomsearch__input:focus {
+  outline: none;
+}
+
+.roomsearch__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 2px 6px;
+}
+
+.rooms .label {
+  padding: 8px 6px 0;
+}
+
+.roomlist {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roomlist__empty {
+  margin: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.roomitem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.roomitem:hover {
+  background: var(--surface-raised);
+}
+
+/* A sala atual: o único ciano da barra lateral. */
+.roomitem[data-current='true'] {
+  background: var(--surface-raised);
+  border-color: var(--neon-cyan);
+  box-shadow: var(--glow-cyan);
+  cursor: default;
+}
+
+.roomitem__thumb {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 36px;
+  overflow: hidden;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.roomitem__thumb[data-live='true'] {
+  border-color: var(--neon-magenta);
+}
+
+/* Sem prévia ainda: um ponto magenta diz que há transmissão. */
+.roomitem__thumb[data-live='true']:empty::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 2px;
+  background: var(--neon-magenta);
+}
+
+.roomitem__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.roomitem__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.roomitem__name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.roomitem__meta {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.roomitem__when {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--neon-cyan);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--void);
+}
+
+.me__nick {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ----------------------------------------------------------------- a sala */
+
+.room {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--void);
+}
+
+.roomhead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.roomhead__title {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pill-live {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--neon-magenta);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--void);
+}
+
+.roomhead__spacer {
   flex: 1;
 }
 
-.topbar__meta {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-/* Quem está na sala. A contagem no topo abre a lista. */
+/* Quem está na sala. A contagem abre a lista. */
 .roster {
   position: relative;
 }
 
 .roster__toggle {
-  padding: 5px 9px;
+  height: 38px;
+  padding: 0 12px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-dim);
   cursor: pointer;
+  white-space: nowrap;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .roster__toggle:hover,
 .roster__toggle[aria-expanded='true'] {
-  background: var(--ink-200);
-  border-color: var(--line);
+  background: var(--surface-raised);
+  border-color: var(--line-control);
   color: var(--text);
 }
 
@@ -442,13 +744,13 @@ select.field {
   top: calc(100% + 8px);
   right: 0;
   z-index: 300;
-  min-width: 220px;
+  min-width: 240px;
   max-height: 60vh;
   overflow: auto;
   padding: 6px;
-  background: var(--ink-100);
-  border: 1px solid var(--line-hot);
-  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-md);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
   animation: rise 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -456,9 +758,9 @@ select.field {
 .person {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  border-radius: var(--radius);
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
 
@@ -467,100 +769,48 @@ select.field {
 }
 
 .person__nick {
-  font-size: 13px;
-  color: var(--text);
   overflow: hidden;
+  font-size: 14px;
+  color: var(--text);
   text-overflow: ellipsis;
 }
 
 .person__marks {
-  margin-left: auto;
   display: flex;
   gap: 6px;
+  margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-mute);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.person__mark {
+  opacity: 0.5;
 }
 
 .person__mark[data-on='true'] {
-  color: var(--amber);
+  opacity: 1;
+  color: var(--neon-magenta);
 }
 
-/* Volume por pessoa, e só para quem ouve: não muda nada para os outros. */
-.tile__volume {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 10px;
-}
-
-.tile__mute {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  color: var(--text-dim);
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1;
-  transition: color 120ms ease, border-color 120ms ease;
-}
-
-.tile__mute:hover {
-  color: var(--text);
-  border-color: var(--line);
-}
-
-.tile__mute[data-muted='true'] {
-  color: var(--live);
-}
-
-.tile__slider {
-  width: 58px;
-  height: 3px;
-  appearance: none;
-  background: var(--ink-400);
-  border-radius: 2px;
-  cursor: pointer;
-}
-
-.tile__slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  cursor: pointer;
-}
-
-.tile__slider:hover::-webkit-slider-thumb {
-  background: var(--amber);
-}
-
-/* Palco: onde as telas compartilhadas aparecem. */
+/* Palco: as telas compartilhadas. Espaço embaixo para a barra flutuante. */
 .stage {
   position: relative;
   display: grid;
-  gap: 10px;
-  padding: 12px;
+  flex: 1;
+  gap: 12px;
   min-height: 0;
+  padding: 16px 16px 96px;
   overflow: auto;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  /* As linhas dividem a altura disponível em vez de encolher no topo; abaixo
-     de 240px o palco passa a rolar, que é melhor que tiles ilegíveis. */
-  grid-auto-rows: minmax(240px, 1fr);
+  /* As linhas dividem a altura em vez de encolher no topo; abaixo de 220px
+     o palco rola, que é melhor que tiles ilegíveis. */
+  grid-auto-rows: minmax(220px, 1fr);
   align-content: stretch;
 }
 
-/* A sala tem no máximo cinco pessoas, então o arranjo de cada contagem cabe
-   escrito à mão. `auto-fit` acertaria a largura mas deixaria linha órfã: com
-   quatro telas ele faz 3+1, quando 2×2 aproveita muito melhor a tela. */
+/* No máximo cinco pessoas: o arranjo de cada contagem cabe escrito à mão.
+   `auto-fit` deixaria linha órfã (3+1 com quatro telas). */
 .stage[data-count='1'] {
   grid-template-columns: 1fr;
 }
@@ -588,15 +838,16 @@ select.field {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--ink-200);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   overflow: hidden;
-  animation: tile-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  animation: tile-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.tile[data-live='true'] {
-  border-color: var(--line-hot);
+.tile[data-focused='true'] {
+  border-color: var(--neon-magenta);
+  box-shadow: var(--glow-magenta);
 }
 
 @keyframes tile-in {
@@ -612,69 +863,64 @@ select.field {
 
 .tile__head {
   display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 30px;
-  padding: 0 10px;
-  background: var(--ink-100);
-  border-bottom: 1px solid var(--line);
   flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 
 .tile__nick {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
   overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .tile__stats {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-  color: var(--text-mute);
+  color: var(--text-dim);
   white-space: nowrap;
 }
 
 .tile__body {
   position: relative;
   flex: 1;
-  min-height: 180px;
+  min-height: 160px;
   background: #000;
 }
 
 .tile__video {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: #000;
-  display: block;
 }
 
 .tile__expand {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  height: 28px;
-  padding: 0 10px;
-  background: rgba(6, 7, 9, 0.78);
-  border: 1px solid var(--line-hot);
-  border-radius: var(--radius);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  right: 10px;
+  bottom: 10px;
+  height: 30px;
+  padding: 0 12px;
+  background: rgba(7, 8, 12, 0.82);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 140ms ease, color 140ms ease;
+  transition: opacity 140ms ease, border-color 140ms ease;
 }
 
 .tile:hover .tile__expand,
@@ -683,74 +929,130 @@ select.field {
 }
 
 .tile__expand:hover {
-  color: var(--amber);
+  border-color: var(--neon-cyan);
 }
 
-/* Sem sinal: carta de ajuste em vez de retângulo vazio. */
-.nosignal {
-  grid-column: 1 / -1;
+/* Volume por pessoa, e só para quem ouve. */
+.tile__volume {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+}
+
+.tile__mute {
   display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.tile__mute svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tile__mute:hover {
+  color: var(--text);
+  border-color: var(--line-control);
+}
+
+.tile__mute[data-muted='true'] {
+  color: var(--alert-amber);
+}
+
+.tile__slider {
+  width: 64px;
+  height: 3px;
+  background: var(--line-control);
+  border-radius: 2px;
+  appearance: none;
+  cursor: pointer;
+}
+
+.tile__slider::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text);
+  appearance: none;
+  cursor: pointer;
+}
+
+.tile__slider:hover::-webkit-slider-thumb {
+  background: var(--neon-cyan);
+}
+
+/* Sem sinal: a tela vazia diz o que fazer. */
+.nosignal {
+  display: grid;
+  grid-column: 1 / -1;
   place-content: center;
   justify-items: center;
-  gap: 18px;
+  gap: 14px;
   min-height: 260px;
   padding: 40px 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background:
-    repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.014) 0 10px,
-      transparent 10px 20px
-    ),
-    var(--ink-100);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
   text-align: center;
 }
 
 .nosignal__title {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.3em;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text);
 }
 
 .nosignal__hint {
-  max-width: 42ch;
-  font-size: 13px;
+  max-width: 44ch;
+  margin: 0;
+  font-size: 14px;
   line-height: 1.6;
-  color: var(--text-mute);
+  color: var(--text-dim);
 }
 
-/* Câmeras: fita de miniaturas sobre o palco. */
+.nosignal__hint strong {
+  color: var(--neon-cyan);
+  font-weight: 600;
+}
+
+/* Câmeras: fita de miniaturas sobre o palco, acima da barra flutuante. */
 .filmstrip {
   position: absolute;
   right: 16px;
-  bottom: 72px;
+  bottom: 92px;
+  z-index: 5;
   display: flex;
   gap: 8px;
-  z-index: 5;
   pointer-events: none;
 }
 
 .cam {
   position: relative;
-  width: 168px;
+  width: 176px;
   aspect-ratio: 16 / 9;
-  background: #000;
-  border: 1px solid var(--line-hot);
-  border-radius: var(--radius);
   overflow: hidden;
+  background: #000;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-md);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   animation: tile-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .cam__video {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  display: block;
 }
 
 .cam--self .cam__video {
@@ -759,60 +1061,78 @@ select.field {
 
 .cam__nick {
   position: absolute;
-  left: 0;
   right: 0;
   bottom: 0;
-  padding: 10px 7px 4px;
-  background: linear-gradient(transparent, rgba(6, 7, 9, 0.9));
-  font-family: var(--font-mono);
-  font-size: 9px;
+  left: 0;
+  overflow: hidden;
+  padding: 12px 8px 4px;
+  background: linear-gradient(transparent, rgba(7, 8, 12, 0.92));
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
   color: var(--text);
   white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Barra de controle */
-.controls {
+/* ------------------------------------------------- barra de transmissão */
+
+.dock {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px;
-  background: var(--ink-100);
-  border-top: 1px solid var(--line);
-  flex-wrap: wrap;
+  max-width: calc(100% - 32px);
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  transform: translateX(-50%);
 }
 
-.controls__group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.controls__divider {
+.dock__divider {
+  flex: none;
   width: 1px;
   height: 24px;
-  background: var(--line);
   margin: 0 4px;
+  background: var(--line);
 }
 
-.controls__spacer {
-  flex: 1;
+.dock__clip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
-/* Aviso flutuante (permissão negada, sala cheia, reconexão) */
+.dock__clip .btn[data-state='desligado'] {
+  color: var(--text-dim);
+}
+
+.hint {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  margin: 0;
+  font-size: 11px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ avisos */
+
 .toasts {
   position: fixed;
-  left: 50%;
-  bottom: calc(var(--bar-h) + 24px);
-  transform: translateX(-50%);
+  bottom: 104px;
+  left: calc(50% + var(--sidebar-w) / 2);
+  z-index: 200;
   display: grid;
   gap: 8px;
-  width: min(560px, calc(100vw - 32px));
-  z-index: 200;
+  width: min(520px, calc(100vw - var(--sidebar-w) - 32px));
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
@@ -820,71 +1140,90 @@ select.field {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 11px 13px;
-  background: var(--ink-200);
-  border: 1px solid var(--line-hot);
-  border-left-width: 2px;
-  border-radius: var(--radius);
+  padding: 12px 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-md);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.55;
-  letter-spacing: 0.03em;
-  color: var(--text-dim);
-  animation: rise 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  animation: rise 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.toast::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 2px;
+  background: var(--neon-cyan);
 }
 
 .toast[data-kind='error'] {
-  border-left-color: var(--live);
-  color: #ffb3ae;
+  border-color: var(--neon-magenta);
+}
+
+.toast[data-kind='error']::before {
+  background: var(--neon-magenta);
 }
 
 .toast[data-kind='warn'] {
-  border-left-color: var(--amber);
-  color: #f5cd7e;
+  border-color: var(--alert-amber);
 }
 
-.toast[data-kind='info'] {
-  border-left-color: var(--good);
+.toast[data-kind='warn']::before {
+  background: var(--alert-amber);
 }
 
-/* Tela própria de transmissão: escolher o tipo de fonte sabendo o que acontece
-   com o áudio. O seletor de janelas do navegador vem depois desta. */
+/* Clip salvo: o verde-ácido só existe para confirmar. */
+.toast[data-kind='clip'] {
+  border-color: var(--acid-lime);
+  font-weight: 600;
+}
+
+.toast[data-kind='clip']::before {
+  background: var(--acid-lime);
+}
+
+/* ---------------------------------------------- escolha do que transmitir */
+
 .picker {
   position: fixed;
   inset: 0;
+  z-index: 400;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(6, 7, 9, 0.9);
-  z-index: 400;
+  background: rgba(7, 8, 12, 0.88);
 }
 
 .picker__panel {
-  width: min(600px, 100%);
+  width: min(640px, 100%);
   max-height: calc(100vh - 48px);
   overflow: auto;
-  padding: 22px;
-  background: var(--ink-100);
-  border: 1px solid var(--line-hot);
-  border-radius: var(--radius);
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-lg);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-  animation: rise 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rise 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .picker__head {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 18px;
 }
 
 .picker__title {
   margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
 }
 
 .picker__options {
@@ -895,29 +1234,30 @@ select.field {
 .source {
   display: grid;
   gap: 4px;
-  padding: 13px 15px;
-  text-align: left;
-  background: var(--ink-200);
+  padding: 14px 16px;
+  background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
+  text-align: left;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .source:hover,
 .source:focus-visible {
-  background: var(--ink-300);
-  border-color: var(--amber-deep);
+  border-color: var(--neon-cyan);
+  box-shadow: var(--glow-cyan);
+  outline: none;
 }
 
 .source__name {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
 
 .source__hint {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-dim);
 }
 
@@ -925,22 +1265,20 @@ select.field {
 .source__audio {
   margin-top: 2px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
-  letter-spacing: 0.04em;
-  color: var(--text-mute);
+  color: var(--text-dim);
 }
 
 .source__audio[data-kind='isolado'] {
-  color: var(--good);
+  color: var(--acid-lime);
 }
 
 .source__audio[data-kind='sistema'] {
-  color: var(--amber);
+  color: var(--alert-amber);
 }
 
-/* Grade de programas abertos — só existe dentro do Concord Desktop, onde dá
-   para listar janelas de verdade em vez de tipos de fonte. */
+/* Grade de programas abertos — só existe dentro do Concord Desktop. */
 .apps {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
@@ -952,135 +1290,182 @@ select.field {
 
 .app {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   padding: 8px;
-  background: var(--ink-200);
+  background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  cursor: pointer;
+  border-radius: var(--radius-md);
   text-align: left;
-  transition: background 120ms ease, border-color 120ms ease;
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .app:hover,
 .app:focus-visible {
-  background: var(--ink-300);
-  border-color: var(--amber-deep);
+  border-color: var(--neon-cyan);
+  box-shadow: var(--glow-cyan);
+  outline: none;
 }
 
 .app__thumb {
-  aspect-ratio: 16 / 9;
-  background: #000;
-  border-radius: 1px;
-  overflow: hidden;
   display: grid;
   place-items: center;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--radius-sm);
 }
 
 .app__thumb img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  display: block;
 }
 
 .app__name {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  overflow: hidden;
+  font-size: 13px;
   color: var(--text);
   white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .app__icon {
+  flex: none;
   width: 14px;
   height: 14px;
-  flex: none;
 }
 
 /* Monitores primeiro e marcados, porque a lista de janelas pode ser longa. */
 .app[data-kind='screen'] {
-  border-color: var(--line-hot);
+  border-color: var(--line-control);
 }
 
 .picker__audio {
   display: grid;
-  gap: 6px;
-  margin-top: 18px;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 .picker__note {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.6;
-  letter-spacing: 0.04em;
-  color: var(--text-mute);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-dim);
 }
 
 .picker__foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 18px;
-  padding-top: 14px;
+  justify-content: flex-end;
+  margin-top: 20px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 
-/* Tela cheia de bloqueio (navegador sem suporte, desconectado, erro fatal) */
+/* Tela cheia de bloqueio (navegador sem suporte, sala cheia, erro fatal). */
 .blocker {
   position: fixed;
   inset: 0;
+  z-index: 500;
   display: grid;
   place-content: center;
   justify-items: center;
   gap: 16px;
   padding: 32px;
-  background: rgba(6, 7, 9, 0.94);
+  background: rgba(7, 8, 12, 0.95);
   text-align: center;
-  z-index: 500;
 }
 
 .blocker__title {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.28em;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--live);
+  color: var(--neon-magenta);
 }
 
 .blocker__text {
   max-width: 48ch;
-  font-size: 14px;
+  margin: 0;
+  font-size: 15px;
   line-height: 1.65;
   color: var(--text-dim);
 }
 
-@media (max-width: 720px) {
-  .gate__panel {
-    margin-left: 0;
+/* --------------------------------------------------------------------------
+   Larguras menores
+   -------------------------------------------------------------------------- */
+
+/* Janela estreita (o app aceita até 940 px): barra lateral mais fina e a
+   barra de transmissão sem o texto do botão de clip apertado. */
+@media (max-width: 1180px) {
+  :root {
+    --sidebar-w: 236px;
+  }
+
+  .roomitem__thumb {
+    width: 52px;
+    height: 30px;
+  }
+
+  .dock {
+    gap: 6px;
+  }
+
+  .select {
+    padding-right: 26px;
+    background-position: right 8px center;
+  }
+
+  #conn-status {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --sidebar-w: 0px;
+  }
+
+  .shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .sidebar {
+    max-height: 38vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
   }
 
   .stage {
     grid-template-columns: 1fr;
+    padding-bottom: 150px;
+  }
+
+  .dock {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: calc(100% - 24px);
   }
 
   .filmstrip {
     right: 8px;
-    bottom: 108px;
+    bottom: 150px;
   }
 
   .cam {
-    width: 108px;
+    width: 112px;
   }
 
-  .topbar__meta .readout {
-    display: none;
+  .toasts {
+    left: 50%;
+    width: calc(100vw - 32px);
   }
 }
 
@@ -1091,52 +1476,5 @@ select.field {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-/* ------------------------------------------------------- manter conectado */
-
-.check {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text-mute);
-  cursor: pointer;
-  user-select: none;
-}
-
-.check input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--text);
-}
-
-/* ---------------------------------------------------------- busca de sala */
-
-/* Encolhe antes de tudo: no app o topo ainda ganha "Deviant" e "Atualizar
-   app", e a janela pode ter só 940 px. */
-.roomsearch {
-  display: flex;
-  flex: 0 1 220px;
-  min-width: 96px;
-}
-
-.roomsearch__input {
-  width: 100%;
-  height: 32px;
-  font-size: 12px;
-}
-
-/* Janela estreita (o app aceita até 940 px): espaços menores no topo, para os
-   botões que o app acrescenta caberem sem rolagem. */
-@media (max-width: 1100px) {
-  .topbar {
-    gap: 10px;
-  }
-
-  .topbar__meta {
-    gap: 10px;
   }
 }

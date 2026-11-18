@@ -226,10 +226,63 @@ test('a lista de salas conta gente e transmissões, sem expor apelidos', () => {
 
   const salas = registry.listRooms().sort((x, y) => x.id.localeCompare(y.id));
   assert.deepEqual(salas, [
-    { id: 'cs', people: 2, sharing: 1 },
-    { id: 'lol', people: 1, sharing: 0 },
+    { id: 'cs', people: 2, sharing: 1, thumbAt: null },
+    { id: 'lol', people: 1, sharing: 0, thumbAt: null },
   ]);
 
   registry.leave('c');
   assert.deepEqual(registry.listRooms().map((sala) => sala.id), ['cs']);
+});
+
+/* ------------------------------------------------------- prévia das salas */
+
+// Um JPEG mínimo de verdade: começa com FF D8 FF.
+const JPEG = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]).toString('base64');
+
+test('quem transmite deixa uma prévia da sala, e só quem transmite', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+  registry.join({ roomId: 'cs', nick: 'Ana', id: 'a', send: () => {} });
+  registry.join({ roomId: 'cs', nick: 'Bia', id: 'b', send: () => {} });
+
+  assert.equal(registry.setThumb('a', JPEG, 1000), false, 'sem transmitir não há prévia');
+
+  registry.setState('a', { sharing: true, cam: false });
+  assert.equal(registry.setThumb('a', JPEG, 2000), true);
+
+  const thumb = registry.thumbOf('cs');
+  assert.equal(thumb.at, 2000);
+  assert.equal(thumb.data[0], 0xff);
+  assert.equal(registry.listRooms()[0].thumbAt, 2000);
+});
+
+test('prévia que não é JPEG pequeno é recusada', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+  registry.join({ roomId: 'cs', nick: 'Ana', id: 'a', send: () => {} });
+  registry.setState('a', { sharing: true, cam: false });
+
+  const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50]).toString('base64');
+  const disfarcado = 'data:image/jpeg;base64,' + Buffer.from('<svg/>').toString('base64');
+  const grande = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(80_000)]).toString('base64');
+
+  for (const dado of [png, disfarcado, grande, 42, null]) {
+    assert.equal(registry.setThumb('a', dado), false);
+  }
+  assert.equal(registry.thumbOf('cs'), null);
+});
+
+test('parar de transmitir ou sair apaga a prévia', () => {
+  const registry = createRoomRegistry({ maxPeersPerRoom: 5 });
+  registry.join({ roomId: 'cs', nick: 'Ana', id: 'a', send: () => {} });
+  registry.join({ roomId: 'cs', nick: 'Bia', id: 'b', send: () => {} });
+
+  registry.setState('a', { sharing: true, cam: false });
+  registry.setThumb('a', JPEG);
+  registry.setState('a', { sharing: false, cam: false });
+  assert.equal(registry.thumbOf('cs'), null);
+  assert.equal(registry.listRooms()[0].thumbAt, null);
+
+  registry.setState('b', { sharing: true, cam: false });
+  registry.setThumb('b', JPEG);
+  registry.leave('b');
+  assert.equal(registry.thumbOf('cs'), null);
 });

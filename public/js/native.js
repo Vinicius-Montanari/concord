@@ -124,6 +124,51 @@ export async function checkForUpdates() {
   }
 }
 
+/* ------------------------------------------------------------------ Clip */
+
+/** O app sabe abrir as configurações de clip? (Desde o 1.1.0.) */
+export function canOpenClipSettings() {
+  return typeof bridge?.openDeviantSettings === 'function';
+}
+
+/** O app sabe salvar clip a pedido da página? (Desde o 1.2.0.) */
+export function canSaveClip() {
+  return typeof bridge?.saveClip === 'function';
+}
+
+export function openClipSettings() {
+  bridge?.openDeviantSettings?.().catch?.(() => {});
+}
+
+/** `{ ligado, estado, hotkey, jogo }`, ou `null` sem o app. */
+export async function clipStatus() {
+  if (typeof bridge?.clipStatus !== 'function') return null;
+  try {
+    return await bridge.clipStatus();
+  } catch {
+    return null;
+  }
+}
+
+/** Salva os últimos segundos do jogo. `{ ok, motivo, mensagem, jogo }`. */
+export async function saveClip() {
+  if (!canSaveClip()) return { ok: false, motivo: 'indisponivel', mensagem: null, jogo: null };
+  try {
+    return await bridge.saveClip();
+  } catch (error) {
+    return { ok: false, motivo: 'erro', mensagem: error.message, jogo: null };
+  }
+}
+
+/**
+ * Avisos do app: `{ tipo: 'salvo', jogo }`, `{ tipo: 'falhou', mensagem }` e
+ * `{ tipo: 'estado', ligado, estado, hotkey, jogo }`. Devolve o cancelamento.
+ */
+export function onClip(handler) {
+  if (typeof bridge?.onClip !== 'function') return () => {};
+  return bridge.onClip(handler);
+}
+
 /** Desliga o capturador nativo ao fim da transmissão. */
 export async function stopAppAudio() {
   try {

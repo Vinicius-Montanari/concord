@@ -8,6 +8,11 @@
 
 const TOAST_MS = 6000;
 
+const ICONE_SOM =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
+const ICONE_MUDO =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>';
+
 /**
  * A política de autoplay do Chrome só libera som depois de uma interação com o
  * domínio. Login e entrada na sala costumam bastar, mas quando não bastam a
@@ -79,8 +84,11 @@ export function createUI({ stage, nosignal, filmstrip, toasts, blocker, peoplePa
     slider.title = 'Volume desta transmissão, só para você';
 
     const pintar = () => {
-      botao.textContent = video.muted || video.volume === 0 ? '🔇' : '🔊';
-      botao.dataset.muted = String(video.muted || video.volume === 0);
+      const mudo = video.muted || video.volume === 0;
+      // Ícones de traço em texto fixo, sem emoji: o visual é o do resto da sala.
+      botao.innerHTML = mudo ? ICONE_MUDO : ICONE_SOM;
+      botao.dataset.muted = String(mudo);
+      botao.setAttribute('aria-label', mudo ? 'Ativar som' : 'Silenciar');
     };
 
     botao.addEventListener('click', () => {

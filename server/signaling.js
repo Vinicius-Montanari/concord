@@ -61,9 +61,34 @@ export function sanitizeNick(raw) {
 /** As três posições possíveis de uma trilha. */
 export const SLOTS = new Set(['screen-video', 'screen-audio', 'camera']);
 
+/** Prévia da sala: JPEG pequeno, mandado por quem transmite. */
+const THUMB_PREFIX = 'data:image/jpeg;base64,';
+const THUMB_MAX_BYTES = 48 * 1024;
+
+/** Decodifica a prévia; `null` para qualquer coisa que não seja JPEG pequeno. */
+function decodeThumb(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(THUMB_PREFIX)) return null;
+  if (dataUrl.length > THUMB_PREFIX.length + Math.ceil((THUMB_MAX_BYTES * 4) / 3) + 4) return null;
+
+  const data = Buffer.from(dataUrl.slice(THUMB_PREFIX.length), 'base64');
+  // O tipo declarado não basta: os bytes precisam começar como JPEG, senão o
+  // servidor estaria servindo qualquer coisa como imagem.
+  if (data.length < 4 || data.length > THUMB_MAX_BYTES) return null;
+  if (data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return null;
+  return data;
+}
+
 export function createRoomRegistry({ maxPeersPerRoom = 5, onRoomEmpty = null } = {}) {
   const rooms = new Map(); // roomId -> Map<peerId, peer>
   const index = new Map(); // peerId -> peer
+  // roomId -> { peerId, data, at }: a última prévia de quem está transmitindo.
+  const thumbs = new Map();
+
+  /** A prévia some com quem a mandou: parou de transmitir ou saiu. */
+  function dropThumbOf(peer) {
+    const thumb = thumbs.get(peer.roomId);
+    if (thumb && thumb.peerId === peer.id) thumbs.delete(peer.roomId);
+  }
 
   function publicView(peer) {
     return {
@@ -127,6 +152,7 @@ export function createRoomRegistry({ maxPeersPerRoom = 5, onRoomEmpty = null } =
 
       index.delete(peerId);
       peer.media?.close();
+      dropThumbOf(peer);
 
       const room = rooms.get(peer.roomId);
       if (room) {
@@ -182,6 +208,7 @@ export function createRoomRegistry({ maxPeersPerRoom = 5, onRoomEmpty = null } =
 
       peer.sharing = Boolean(sharing);
       peer.cam = Boolean(cam);
+      if (!peer.sharing) dropThumbOf(peer);
 
       broadcast(
         peer.roomId,
@@ -191,13 +218,31 @@ export function createRoomRegistry({ maxPeersPerRoom = 5, onRoomEmpty = null } =
       return true;
     },
 
-    /** Salas com gente agora, para a busca de salas. Sem apelido de ninguém. */
+    /** Salas com gente agora, para a lista de salas. Sem apelido de ninguém. */
     listRooms() {
       return [...rooms.entries()].map(([id, room]) => ({
         id,
         people: room.size,
         sharing: [...room.values()].filter((peer) => peer.sharing).length,
+        thumbAt: thumbs.get(id)?.at ?? null,
       }));
+    },
+
+    /** Guarda a prévia mandada por quem transmite. Devolve se aceitou. */
+    setThumb(peerId, dataUrl, now = Date.now()) {
+      const peer = index.get(peerId);
+      if (!peer?.sharing) return false;
+
+      const data = decodeThumb(dataUrl);
+      if (!data) return false;
+
+      thumbs.set(peer.roomId, { peerId, data, at: now });
+      return true;
+    },
+
+    thumbOf(roomId) {
+      const thumb = thumbs.get(roomId);
+      return thumb ? { data: thumb.data, at: thumb.at } : null;
     },
 
     peersIn(roomId) {
@@ -394,6 +439,13 @@ export function attachSignaling(httpServer, config, sfu) {
 
       if (message.t === 'state') {
         registry.setState(ws.peerId, { sharing: message.sharing, cam: message.cam });
+        return;
+      }
+
+      // Prévia da tela para a lista de salas. Inválida é ignorada em silêncio:
+      // não vale derrubar a transmissão de ninguém por causa de uma miniatura.
+      if (message.t === 'thumb') {
+        registry.setThumb(ws.peerId, message.data);
         return;
       }
 
