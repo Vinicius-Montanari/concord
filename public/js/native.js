@@ -169,6 +169,121 @@ export function onClip(handler) {
   return bridge.onClip(handler);
 }
 
+/* ---------------------------------------------------- transmissão pela placa */
+
+/**
+ * O app sabe transmitir a janela sozinho, sem a imagem passar pelo navegador?
+ *
+ * É o caminho que não derruba o FPS do jogo: o app captura e codifica na placa
+ * e manda direto ao servidor. A sala, a pessoa e os pedidos ao servidor são os
+ * mesmos — quem assiste não vê diferença nenhuma, só a imagem mais lisa.
+ *
+ * `localStorage['concord:transmissao']` igual a `'navegador'` força o caminho
+ * antigo, para comparar ou contornar algum problema.
+ */
+export async function canStreamNatively() {
+  if (typeof bridge?.screen?.prepare !== 'function') return false;
+  try {
+    if (localStorage.getItem('concord:transmissao') === 'navegador') return false;
+  } catch {
+    /* Sem armazenamento: segue o padrão. */
+  }
+  try {
+    return Boolean(await bridge.screen.available());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Liga a transmissão pela placa da janela `sourceId`.
+ *
+ * O site conversa com o servidor (pelo `request` da sinalização); o app cuida
+ * da mídia. Se algo falhar no meio, desfaz o que fez e lança — quem chamou
+ * cai para o caminho do navegador. Devolve `{ stop, hasAudio }`.
+ */
+export async function startNativeStream({ request, sourceId, fps, mbps, onEvent }) {
+  const produtores = [];
+  const cancelar = bridge.screen.onEvent((evento) => onEvent?.(evento));
+
+  async function desfazer() {
+    cancelar();
+    await bridge.screen.stop().catch(() => {});
+    for (const id of produtores.splice(0)) {
+      await request({ t: 'sfu-close-producer', producerId: id }).catch(() => {});
+    }
+  }
+
+  try {
+    const transporte = await request({ t: 'sfu-transport', direction: 'send' });
+    const dtlsParameters = await bridge.screen.prepare(transporte, { sourceId, fps, mbps, som: true });
+    await request({ t: 'sfu-connect', transportId: transporte.id, dtlsParameters });
+    const { video, audio } = await bridge.screen.connect();
+
+    const produzir = async (kind, rtpParameters, slot) => {
+      const { id } = await request({ t: 'sfu-produce', transportId: transporte.id, kind, rtpParameters, slot });
+      produtores.push(id);
+    };
+    await produzir('video', video, 'screen-video');
+    if (audio) await produzir('audio', audio, 'screen-audio');
+
+    await bridge.screen.start();
+    return { stop: desfazer, hasAudio: Boolean(audio) };
+  } catch (error) {
+    await desfazer();
+    throw error;
+  }
+}
+
+/**
+ * Uma prévia barata da janela transmitida, para o tile de quem transmite e a
+ * miniatura da lista de salas: a miniatura do seletor, renovada a cada 15 s,
+ * desenhada num canvas a 1 quadro por segundo. Pegar a imagem de verdade de
+ * novo pelo navegador custaria justamente o que a transmissão pela placa
+ * economiza.
+ */
+export function createNativePreview(sourceId, firstThumbnail) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 360;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  function desenhar(url) {
+    if (!url) return;
+    const image = new Image();
+    image.onload = () => {
+      const escala = Math.min(canvas.width / image.width, canvas.height / image.height);
+      const w = image.width * escala;
+      const h = image.height * escala;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    };
+    image.src = url;
+  }
+
+  desenhar(firstThumbnail);
+  const timer = window.setInterval(async () => {
+    try {
+      const sources = await bridge.listSources({ thumbnailWidth: 640 });
+      desenhar(sources.find((s) => s.id === sourceId)?.thumbnail ?? null);
+    } catch {
+      /* Fica a última. */
+    }
+  }, 15_000);
+
+  const stream = canvas.captureStream(1);
+  const [track] = stream.getVideoTracks();
+  const originalStop = track.stop.bind(track);
+  track.stop = () => {
+    window.clearInterval(timer);
+    originalStop();
+  };
+  return stream;
+}
+
 /** Desliga o capturador nativo ao fim da transmissão. */
 export async function stopAppAudio() {
   try {
