@@ -288,6 +288,64 @@ test('o arquivo já publicado continua lá até o novo chegar inteiro', async ()
   }
 });
 
+function uploadParte(base, name, body, inicio, total, token = TOKEN) {
+  return fetch(`${base}/api/desktop/releases/${name}?inicio=${inicio}&total=${total}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}` },
+    body,
+  });
+}
+
+test('o instalador grande chega em partes e só aparece inteiro', async () => {
+  const app = await startApp({ DESKTOP_UPLOAD_TOKEN: TOKEN });
+  try {
+    const inteiro = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251));
+    const partes = [inteiro.subarray(0, 400), inteiro.subarray(400, 800), inteiro.subarray(800)];
+
+    let r = await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', partes[0], 0, 1000);
+    assert.equal(r.status, 202);
+    assert.equal((await r.json()).recebido, 400);
+    assert.equal((await fetch(`${app.base}/desktop/Concord-Setup-2.0.0.exe`)).status, 404, 'pela metade não aparece');
+
+    r = await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', partes[1], 400, 1000);
+    assert.equal(r.status, 202);
+
+    r = await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', partes[2], 800, 1000);
+    assert.equal(r.status, 201);
+
+    const baixado = Buffer.from(await (await fetch(`${app.base}/desktop/Concord-Setup-2.0.0.exe`)).arrayBuffer());
+    assert.deepEqual(baixado, inteiro);
+    assert.deepEqual(readdirSync(app.releasesDir), ['Concord-Setup-2.0.0.exe'], 'nada de sobra');
+  } finally {
+    await app.stop();
+  }
+});
+
+test('parte fora de ordem é recusada e diz de onde continuar', async () => {
+  const app = await startApp({ DESKTOP_UPLOAD_TOKEN: TOKEN });
+  try {
+    await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', Buffer.alloc(300, 1), 0, 900);
+    const r = await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', Buffer.alloc(300, 2), 600, 900);
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).recebido, 300);
+  } finally {
+    await app.stop();
+  }
+});
+
+test('em partes, o total ainda respeita o limite e o token', async () => {
+  const app = await startApp({ DESKTOP_UPLOAD_TOKEN: TOKEN, DESKTOP_MAX_UPLOAD_MB: '1' });
+  try {
+    const grande = await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', Buffer.alloc(10, 1), 0, 2 * 1024 * 1024);
+    assert.equal(grande.status, 413);
+    const semToken = await uploadParte(app.base, 'Concord-Setup-2.0.0.exe', Buffer.alloc(10, 1), 0, 10, 'errado-errado-errado-errado');
+    assert.equal(semToken.status, 401);
+    assert.deepEqual(readdirSync(app.releasesDir), []);
+  } finally {
+    await app.stop();
+  }
+});
+
 /* ------------------------------------------------------- prévia das salas */
 
 test('a prévia de uma sala exige login e chega como JPEG sem cache', async () => {

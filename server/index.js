@@ -6,7 +6,7 @@
  */
 
 import { createServer } from 'node:http';
-import { createWriteStream, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -204,6 +204,10 @@ export function createApp(config, { rooms = () => [], thumb = () => null } = {})
       req.on('end', () => res.status(413).json({ error: 'Arquivo grande demais.' }));
     };
 
+    // Em partes (?inicio=&total=): o proxy na frente do servidor corta
+    // requisições de mais de um minuto, e o instalador não cabe numa só.
+    if (req.query.inicio !== undefined) return receberParte(req, res, name, limit);
+
     if (Number(req.get('content-length') ?? 0) > limit) return tooBig();
 
     mkdirSync(config.desktopReleasesDir, { recursive: true });
@@ -242,6 +246,72 @@ export function createApp(config, { rooms = () => [], thumb = () => null } = {})
 
     req.pipe(out);
   });
+
+  /**
+   * Uma parte de um envio em partes. As partes vão para um arquivo oculto
+   * (`.<nome>.envio`, que o /desktop não serve) na ordem, e ele só ganha o
+   * nome final quando o total chega: o app nunca vê um instalador pela metade.
+   *
+   * Parte que não começa onde o arquivo parou é recusada com 409 e o tanto já
+   * recebido, para quem envia continuar dali (inclusive depois de uma parte
+   * cortada no meio).
+   */
+  function receberParte(req, res, name, limit) {
+    const recusar = (status, corpo) => {
+      req.resume();
+      req.on('end', () => res.status(status).json(corpo));
+    };
+
+    const inicio = Number(req.query.inicio);
+    const total = Number(req.query.total);
+    if (!Number.isSafeInteger(inicio) || !Number.isSafeInteger(total) || inicio < 0 || total <= 0 || inicio >= total) {
+      return recusar(400, { error: 'Parte inválida.' });
+    }
+    if (total > limit) return recusar(413, { error: 'Arquivo grande demais.' });
+
+    mkdirSync(config.desktopReleasesDir, { recursive: true });
+    const parcial = path.join(config.desktopReleasesDir, `.${name}.envio`);
+    const jaTem = inicio === 0 ? 0 : existsSync(parcial) ? statSync(parcial).size : 0;
+    if (jaTem !== inicio) return recusar(409, { error: 'Parte fora de ordem.', recebido: jaTem });
+
+    const out = createWriteStream(parcial, { flags: inicio === 0 ? 'w' : 'a' });
+    let chegou = 0;
+    let falhou = false;
+
+    req.on('data', (chunk) => {
+      if (falhou) return;
+      chegou += chunk.length;
+      if (inicio + chegou > total) {
+        falhou = true;
+        req.unpipe(out);
+        out.destroy();
+        rmSync(parcial, { force: true });
+        recusar(400, { error: 'Parte passa do total.' });
+      }
+    });
+    // Cortada no meio: o que chegou fica, e o próximo pedido continua dali.
+    req.on('aborted', () => {
+      falhou = true;
+      out.end();
+    });
+    out.on('error', () => {
+      if (falhou) return;
+      falhou = true;
+      res.status(500).json({ error: 'Não foi possível gravar o arquivo.' });
+    });
+    out.on('finish', () => {
+      if (falhou) return;
+      const agora = inicio + chegou;
+      if (agora === total) {
+        renameSync(parcial, path.join(config.desktopReleasesDir, name));
+        res.status(201).json({ ok: true, name, bytes: total });
+      } else {
+        res.status(202).json({ ok: true, recebido: agora });
+      }
+    });
+
+    req.pipe(out);
+  }
 
   /**
    * O app desktop pergunta aqui se há versão nova (o `latest.yml` do
