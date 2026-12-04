@@ -89,7 +89,7 @@ só aparece para os apps quando chega inteiro.
 ### O deploy pegou?
 
 ```bash
-curl -s https://concord.exemplo.com/healthz
+curl -s https://<seu-dominio>/healthz
 ```
 
 Devolve o commit que está rodando. Compare com `git rev-parse --short HEAD`:

@@ -107,7 +107,7 @@ servidor é reconstruído a partir dela automaticamente.
 ### 7. Confira que entrou no ar
 
 ```bash
-curl -s https://concord.exemplo.com/healthz
+curl -s https://<seu-dominio>/healthz
 ```
 
 O campo `version` tem que ser o commit que você publicou (`git rev-parse
