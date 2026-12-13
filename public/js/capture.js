@@ -33,11 +33,8 @@ export const BITRATES = [null, 2, 4, 6, 8, 12, 16, 20, 30, 50, 80];
 export const PRIORITIES = {
   motion: {
     label: 'Fluidez',
-    // Nunca "motion". Com essa dica o Chrome trata a tela como vídeo de
-    // câmera e codifica no OpenH264, em software, mesmo com o H.264 High da
-    // placa negociado — e o estimador de banda passa a acusar "travado pela
-    // rede". Medido transmitindo um jogo: com "motion", CPU e imagem encolhida;
-    // sem dica, a placa. Quem segura os quadros é o degradationPreference.
+    // A dica "motion" não fica fixa aqui: depende do navegador. Ver
+    // screenContentHint.
     contentHint: '',
     degradationPreference: 'maintain-framerate',
   },
@@ -54,6 +51,56 @@ export const PRIORITIES = {
     degradationPreference: 'maintain-resolution',
   },
 };
+
+/**
+ * O primeiro Chromium em que a dica "motion" foi medida codificando a tela na
+ * placa (Electron 45). No 130 (Electron 33) ela mandava para o OpenH264, na CPU.
+ */
+const CHROMIUM_COM_MOTION = 156;
+
+/** A versão do Chromium no user agent, ou `null` fora dele. */
+export function chromiumMajor(userAgent) {
+  const versao = /\bChrom(?:e|ium)\/(\d+)/.exec(userAgent ?? '')?.[1];
+  return versao ? Number(versao) : null;
+}
+
+/**
+ * A dica de conteúdo da captura de tela.
+ *
+ * Sem "motion" o Chrome trata a tela como apresentação: quando falta banda,
+ * mantém a resolução e corta quadros. Numa ultrawide com o jogo mexendo, cada
+ * quadro pesa ~100 KB; com a banda estimada em 5 Mb/s saíam 2 a 4 fps, e
+ * mandando tão pouco a estimativa não subia mais, mesmo com internet de sobra.
+ * Com "motion" ele baixa a resolução por um tempo e mantém os quadros.
+ *
+ * @param {{contentHint: string, degradationPreference: string}} profile — item de PRIORITIES
+ * @param {{chromium: number|null, recusada?: boolean}} onde — `recusada`: a
+ *   codificação já caiu para a CPU com a dica nesta página
+ */
+export function screenContentHint(profile, { chromium, recusada = false }) {
+  const podeMotion = profile === PRIORITIES.motion && !recusada && (chromium ?? 0) >= CHROMIUM_COM_MOTION;
+  return podeMotion ? 'motion' : profile.contentHint;
+}
+
+let motionRecusada = false;
+
+function currentHint(profile) {
+  return screenContentHint(profile, { chromium: chromiumMajor(navigator.userAgent), recusada: motionRecusada });
+}
+
+/**
+ * Desiste da dica "motion" até a página recarregar. A trilha no ar muda na
+ * hora, mas o codificador só a obedece quando é refeito.
+ *
+ * @returns {boolean} se havia dica para tirar
+ */
+export function dropMotionHint(stream) {
+  motionRecusada = true;
+  const [track] = stream?.getVideoTracks() ?? [];
+  if (track?.contentHint !== 'motion') return false;
+  track.contentHint = '';
+  return true;
+}
 
 /**
  * O codec da transmissão de tela.
@@ -333,7 +380,7 @@ export async function captureScreen({
   }
 
   const [video] = stream.getVideoTracks();
-  if (video) video.contentHint = profile.contentHint;
+  if (video) video.contentHint = currentHint(profile);
 
   return stream;
 }
@@ -349,7 +396,7 @@ export async function retuneScreen(stream, { resolution, frameRate, priority }) 
   if (!track) return true;
 
   const profile = PRIORITIES[priority] ?? PRIORITIES[DEFAULTS.priority];
-  track.contentHint = profile.contentHint;
+  track.contentHint = currentHint(profile);
 
   try {
     await track.applyConstraints(videoConstraints(resolution, frameRate));

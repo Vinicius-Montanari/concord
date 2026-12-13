@@ -176,18 +176,35 @@ test('o High só conta como hardware se o navegador sabe ENVIAR High', () => {
 
 /* ------------------------------------------- dica de conteúdo da captura */
 
-import { DEFAULTS, PRIORITIES } from '../../public/js/capture.js';
+import { DEFAULTS, PRIORITIES, chromiumMajor, screenContentHint } from '../../public/js/capture.js';
 
-test('a captura de tela nunca leva a dica "motion"', () => {
-  // Com contentHint "motion" o Chrome trata a tela como vídeo de câmera e
-  // escolhe o OpenH264, em software, mesmo com o H.264 High da placa
-  // negociado — e o estimador de banda passa a acusar "travado pela rede".
-  // Medido transmitindo a janela do ARK: com "motion", OpenH264 encolhido a
-  // 1720x720; sem dica, MediaFoundation (placa) a 2580x1080, sem limite.
-  for (const [nome, perfil] of Object.entries(PRIORITIES)) {
-    assert.notEqual(perfil.contentHint, 'motion', `prioridade ${nome}`);
-  }
-  assert.equal(PRIORITIES[DEFAULTS.priority].contentHint, '');
+const UA = (versao) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${versao}.0.0.0 Safari/537.36`;
+
+test('a versão do Chromium sai do user agent, no navegador e no app', () => {
+  assert.equal(chromiumMajor(UA(157)), 157);
+  assert.equal(chromiumMajor('Mozilla/5.0 (Windows NT 10.0) concord-desktop/1.4.0 Chrome/156.0.8078.1 Electron/45.3.2 Safari/537.36'), 156);
+  assert.equal(chromiumMajor('Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0'), null);
+  assert.equal(chromiumMajor(undefined), null);
+});
+
+test('a dica "motion" só vai onde foi medida funcionando na placa', () => {
+  // Sem ela, com a banda estimada por baixo, o Chrome corta quadros em vez de
+  // resolução: 1 a 4 fps numa ultrawide com o jogo mexendo. Com ela no Chromium
+  // 130 (Electron 33), a tela ia para o OpenH264, na CPU.
+  assert.equal(screenContentHint(PRIORITIES.motion, { chromium: 156 }), 'motion');
+  assert.equal(screenContentHint(PRIORITIES.motion, { chromium: 157 }), 'motion');
+  assert.equal(screenContentHint(PRIORITIES.motion, { chromium: 130 }), '');
+  assert.equal(screenContentHint(PRIORITIES.motion, { chromium: null }), '');
+});
+
+test('a dica "motion" não volta depois de a codificação cair para a CPU', () => {
+  assert.equal(screenContentHint(PRIORITIES.motion, { chromium: 156, recusada: true }), '');
+});
+
+test('as outras prioridades mantêm a própria dica', () => {
+  assert.equal(screenContentHint(PRIORITIES.balanced, { chromium: 156 }), '');
+  assert.equal(screenContentHint(PRIORITIES.detail, { chromium: 156 }), 'detail');
+  assert.equal(PRIORITIES[DEFAULTS.priority], PRIORITIES.motion);
 });
 
 /* ------------------------------------------------------- bitrate em Auto */

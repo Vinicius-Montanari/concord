@@ -42,6 +42,7 @@ import {
   canShareScreen,
   createEncoderWatch,
   decideEncoder,
+  dropMotionHint,
   captureAudioInput,
   captureCamera,
   captureScreen,
@@ -898,6 +899,9 @@ async function checkEncoder(sample) {
     console.warn('[concord] a placa parou de codificar; refazendo o codificador');
     if (decisao.primeira) {
       ui.toast('A placa de vídeo parou de codificar a transmissão. Religando o codificador.', 'warn');
+    } else if (dropMotionHint(screenStream)) {
+      // Religar uma vez não bastou: a dica pode ser o que manda para a CPU.
+      console.warn('[concord] tirando a dica "motion" da captura');
     }
     await sfu.restartScreenVideo();
     await sfu.applyQuality(currentQuality());

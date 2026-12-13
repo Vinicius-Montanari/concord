@@ -121,9 +121,11 @@ Quem está com a sala aberta continua com o site antigo até recarregar a págin
 
 ## Cuidados que já custaram caro
 
-- **Nunca ponha `contentHint = 'motion'` na captura de tela.** Com essa dica o
-  Chrome codifica na CPU (OpenH264), mesmo com a placa disponível, e a live
-  fica "travada pela rede". Há um teste que impede isso (`client-codec.test.js`).
+- **A dica `contentHint = 'motion'` depende da versão do Chromium**
+  (`screenContentHint` em `capture.js`). No 156 em diante ela é o que impede a
+  live de cair para 2 a 4 fps numa ultrawide: com pouca banda o Chrome baixa a
+  resolução em vez de cortar quadros. No 130 (Electron 33) ela mandava a
+  codificação para a CPU. Se a tela cair para a CPU, o site tira a dica sozinho.
 - **O bitrate "Auto" não pode ser "sem teto".** Sem teto, o navegador fica em
   ~2 Mb/s e o vídeo oscila de 4 a 25 fps. O Auto é um teto calculado pelo
   tamanho real da captura (`autoBitrateMbps` em `capture.js`).
